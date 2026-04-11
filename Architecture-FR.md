@@ -110,7 +110,7 @@ src/mesh/
 ```
  
 Aucune API publique n'expose `dx`, `nx` ou des indices bruts.
-Toute référence spatiale passe par le trait `Mesh` (DD-007, DD-019).
+Toute référence spatiale passe par le trait `Mesh` ([Interface d'abstraction du maillage](https://github.com/biface/oxiflow/issues/7), [organisation du module de maillage](https://github.com/biface/oxiflow/issues/56)).
  
 ---
  
