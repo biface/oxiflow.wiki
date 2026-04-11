@@ -60,7 +60,7 @@ Two or more coupled species with local reactions (Turing patterns, Gray-Scott, F
 $$\frac{\partial u}{\partial t} = D_u \nabla^2 u + f(u, v), \qquad \frac{\partial v}{\partial t} = D_v \nabla^2 v + g(u, v)$$
  
 Multi-component state: `ContextValue::VectorField` ($n_{\text{nodes}} \times n_{\text{species}}$).
-Full support at J3 with indexed `PhysicalQuantity`.
+Full support at milestone [v0.3.0](https://github.com/biface/oxiflow/milestone/14) with indexed `PhysicalQuantity`.
  
 ---
  
@@ -82,7 +82,7 @@ $$\frac{\partial h}{\partial t} + \nabla \cdot (h\mathbf{v}) = 0$$
  
 $$\frac{\partial (h\mathbf{v})}{\partial t} + \nabla \cdot (h\mathbf{v} \otimes \mathbf{v}) + g h \nabla \eta = \frac{1}{\rho}\,\boldsymbol{\tau}_b$$
  
-v0.3.0 (Multi components) multi-domain exit criterion: proto lahar–lake on coupled structured grids.
+[v0.3.0](https://github.com/biface/oxiflow/milestone/14) multi-domain exit criterion: proto lahar–lake on coupled structured grids.
  
 ---
  
@@ -102,7 +102,7 @@ Low-frequency electromagnetic field in a conducting medium:
  
 $$\frac{\partial B}{\partial t} = \frac{1}{\mu\sigma}\,\nabla^2 B$$
  
-Requires FEM on unstructured meshes for realistic geometries — planned at v2.0.0 (Finite Element Method milestone).
+Requires FEM on unstructured meshes for realistic geometries — planned at [v2.0.0](https://github.com/biface/oxiflow/milestone/19) _Finite Element Method_.
  
 ---
  
@@ -116,7 +116,7 @@ Introducing $v = \partial u/\partial t$:
  
 $$\frac{\partial u}{\partial t} = v, \qquad \frac{\partial v}{\partial t} = F - Cv - Ku$$
  
-Newmark $\beta$ and HHT $\alpha$$ integrators planned for v0.4.0 (Integrators milestone).
+Newmark $\beta$ and HHT $\alpha$$ integrators planned for [v0.4.0](https://github.com/biface/oxiflow/milestone/15) _Integrators milestone_.
  
 ---
  
