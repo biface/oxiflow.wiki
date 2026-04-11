@@ -17,7 +17,9 @@ where:
  
 ---
  
-## Chromatographic transport — J1 validation scenario
+## Chromatographic transport
+
+Note : This is _the validation scenario_ wihich has been tested with [chromatography](https://github.com/biface/chromatography/). Oxiflow is particularly effective at improving mesh structures and contextual elements.
  
 A solute migrating through a packed column under applied flow velocity $v$:
  
@@ -80,7 +82,7 @@ $$\frac{\partial h}{\partial t} + \nabla \cdot (h\mathbf{v}) = 0$$
  
 $$\frac{\partial (h\mathbf{v})}{\partial t} + \nabla \cdot (h\mathbf{v} \otimes \mathbf{v}) + g h \nabla \eta = \frac{1}{\rho}\,\boldsymbol{\tau}_b$$
  
-J3 multi-domain exit criterion: proto lahar–lake on coupled structured grids.
+v0.3.0 (Multi components) multi-domain exit criterion: proto lahar–lake on coupled structured grids.
  
 ---
  
@@ -100,7 +102,7 @@ Low-frequency electromagnetic field in a conducting medium:
  
 $$\frac{\partial B}{\partial t} = \frac{1}{\mu\sigma}\,\nabla^2 B$$
  
-Requires FEM on unstructured meshes for realistic geometries — planned at J7.
+Requires FEM on unstructured meshes for realistic geometries — planned at v2.0.0 (Finite Element Method milestone).
  
 ---
  
@@ -114,7 +116,7 @@ Introducing $v = \partial u/\partial t$:
  
 $$\frac{\partial u}{\partial t} = v, \qquad \frac{\partial v}{\partial t} = F - Cv - Ku$$
  
-Newmark-$\beta$ and HHT-$\alpha$ integrators planned for J4+.
+Newmark $\beta$ and HHT $\alpha$$ integrators planned for v0.4.0 (Integrators milestone).
  
 ---
  
