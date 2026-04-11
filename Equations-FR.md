@@ -61,7 +61,7 @@ Deux espèces couplées avec cinétique locale (motifs de Turing, Gray-Scott, Fi
 $$\frac{\partial u}{\partial t} = D_u \nabla^2 u + f(u, v), \qquad \frac{\partial v}{\partial t} = D_v \nabla^2 v + g(u, v)$$
  
 État multi-composant : `ContextValue::VectorField` ($n_{\text{nœuds}} \times n_{\text{espèces}}$).
-Support complet à J3 avec `PhysicalQuantity` indexé.
+Support complet au jalon [v0.3.0](https://github.com/biface/oxiflow/milestone/14) avec `PhysicalQuantity` indexé.
  
 ---
  
@@ -83,7 +83,7 @@ $$\frac{\partial h}{\partial t} + \nabla \cdot (h\mathbf{v}) = 0$$
  
 $$\frac{\partial (h\mathbf{v})}{\partial t} + \nabla \cdot (h\mathbf{v} \otimes \mathbf{v}) + g h \nabla \eta = \frac{1}{\rho}\,\boldsymbol{\tau}_b$$
  
-Critère de sortie J3 : proto lahar–lac sur grilles structurées couplées.
+Critère de sortie au jalon [v0.3.0](https://github.com/biface/oxiflow/milestone/14) : proto lahar–lac sur grilles structurées couplées.
  
 ---
  
@@ -101,7 +101,7 @@ Champ électromagnétique basse fréquence dans un milieu conducteur :
  
 $$\frac{\partial B}{\partial t} = \frac{1}{\mu\sigma}\,\nabla^2 B$$
  
-Nécessite la FEM sur maillage non structuré pour les géométries réalistes — prévu à J7.
+Nécessite la FEM sur maillage non structuré pour les géométries réalistes — prévu au jalon [2.0.0](https://github.com/biface/oxiflow/milestone/19) _Méthode des éléments finis_.
  
 ---
  
@@ -115,7 +115,7 @@ En introduisant $v = \partial u/\partial t$ :
  
 $$\frac{\partial u}{\partial t} = v, \qquad \frac{\partial v}{\partial t} = F - Cv - Ku$$
  
-Intégrateurs Newmark-$\beta$ et HHT-$\alpha$ prévus à J4+.
+Intégrateurs Newmark $\beta$ et HHT $\alpha$ prévus au jalon [v0.4.0](https://github.com/biface/oxiflow/milestone/15).
  
 ---
  
