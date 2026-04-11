@@ -113,16 +113,16 @@ All spatial access goes through the `Mesh` trait (DD-007, DD-019).
  
 | Axis | Variant | Active |
 |---|---|---|
-| Pointwise rank 0 | `Scalar(f64)` | J1 |
-| Logical flag | `Boolean(bool)` | J1 |
-| Pointwise rank 1 | `Vector(DVector)` | J1 |
-| Pointwise rank 2 | `Matrix(DMatrix)` | J1 |
-| Nodal scalar field | `ScalarField(DVector)` | J1 |
-| Nodal vector field | `VectorField(DMatrix)` | J1 |
-| Rank-4 tensor | `Tensor4` | Reserved J7 |
-| Rank-2 tensor field | `TensorField` | Reserved J7 |
+| Pointwise rank 0 | `Scalar(f64)` | [Core architecture](https://github.com/biface/oxiflow/milestone/12) |
+| Logical flag | `Boolean(bool)` | [Core architecture](https://github.com/biface/oxiflow/milestone/12) |
+| Pointwise rank 1 | `Vector(DVector)` | [Core architecture](https://github.com/biface/oxiflow/milestone/12) |
+| Pointwise rank 2 | `Matrix(DMatrix)` | [Core architecture](https://github.com/biface/oxiflow/milestone/12) |
+| Nodal scalar field | `ScalarField(DVector)` | [Core architecture](https://github.com/biface/oxiflow/milestone/12) |
+| Nodal vector field | `VectorField(DMatrix)` | [Core architecture](https://github.com/biface/oxiflow/milestone/12) |
+| Rank-4 tensor | `Tensor4` | [Finite Element Methods](https://github.com/biface/oxiflow/milestone/19) |
+| Rank-2 tensor field | `TensorField` | [Finite Element Methods](https://github.com/biface/oxiflow/milestone/19) |
  
-Tensors of rank > 4 are out of scope. Extension for third-party frameworks via INV-4.
+Tensors over rank 4 are not in the secope of this work but may be indtroduced in third-party frameworks.
  
 ---
  
