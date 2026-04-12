@@ -1,8 +1,11 @@
-# oxiflow — Wiki
+# Explanatory notes on Oxiflow - Note d'introduction et d'explication sur Oxiflow
  
-> Generic numerical engine for transport, reaction and diffusion problems.
-> `∂u/∂t + ∇·F(u, ∇u) = S(u, x, t)`
- 
+Oxiflow is a generic engine and framework for solving differential equations related to transport, reaction, and diffusion problems.
+
+_Oxiflow est un moteur et un framework génériques pour la résolution des équations différentielles relatives aux problèmes de transport, réaction et diffusion_
+
+$$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x}, t)$$
+
 ---
  
 ## 🌐 Language / Langue
