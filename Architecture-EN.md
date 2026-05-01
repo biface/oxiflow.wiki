@@ -1,7 +1,7 @@
 <a name="english"></a>
 # Architecture principles
  
-🇬🇧 English | [🇫🇷 Français](#French)
+🇬🇧 English | [🇫🇷 Français](#french)
  
 ---
  
