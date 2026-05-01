@@ -65,7 +65,7 @@ graph TD
 It declares the variables it needs (trait `RequiresContext`) and computes the time derivative $∂u/∂t$ at each time step via `compute_physics()`. It is the concrete implementation of a physical domain (chromatography, heat transfer, etc.).
  
 **`ContextCalculator`** — The context provider.
-It produces a `ContextValue` (scalar, vector, nodal field…) from the current simulation state. Calculators are chained by the solver in topological order: each calculator may depend on the result of another.
+It produces a `ContextValue` (scalar, vector, nodal field…) from the current simulation state. Calculators are chained by the solver in a determined execution order: each calculator may depend on the result of another. See [Calculator chain ordering](#calculator-chain-ordering) below.
  
 **`Solver`** — The orchestrator.
 It receives a `Scenario` and a `SolverConfiguration`, runs the time loop, and produces a `SimulationResult`. It has no knowledge of the physics: it only knows in what order to call the components.
@@ -82,7 +82,7 @@ Groups the time configuration (`TimeConfiguration`), the choice of integrator (`
  
 ## Scenario — from single-domain to multi-domain
  
-`Scenario` is designed for multi-domain from the very first milestone. The single-domain case ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) is the degenerate case: a single `Domain` in the vector. Domain coupling[^inv3] is introduced from v0.3.0 onwards.
+`Scenario` is designed for multi-domain from the very first milestone. The single-domain case ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) is the degenerate case: a single `Domain` in the vector. Domain coupling <sup>[[INV-3]](#fem-invariants)</sup> is introduced from v0.3.0 onwards.
  
 ```
 Scenario
@@ -91,7 +91,7 @@ Scenario
 │       ├── id: DomainId           ← unique identifier (Hash + Eq)
 │       ├── model: Box<dyn PhysicalModel>
 │       ├── mesh:  Box<dyn Mesh>
-│       └── boundary_conditions    (reserved v0.2.0)
+│       └── boundary_conditions    Vec<Box<dyn BoundaryCondition>> (v0.2.0)
 ├── couplings: Vec<CouplingOp>     (reserved v0.3.0, INV-3)
 ├── interfaces: Vec<Interface>     (reserved v0.3.0)
 └── t_start: f64
@@ -134,8 +134,8 @@ Scenario::single(model, mesh)
 // v0.1.0 — with a custom start time
 Scenario::single_from(model, mesh, t_start)
  
-// v0.2.0 — add boundary conditions
-scenario.with_bcs(bcs)
+// v0.2.0 — add boundary conditions (via Domain builder)
+Domain::new(id, model, mesh).with_boundary_conditions(bcs)
  
 // v0.3.0 — add a coupling operator
 scenario.with_coupling(op)
@@ -161,20 +161,66 @@ pub struct TimeConfiguration {
 }
 ```
  
-**Calculator chain.** The solver executes calculators in topological order (dependencies resolved at initialization). Each calculator produces a `ContextValue` keyed by a `ContextVariable` — a `Hash + Eq` key that serves as the shared vocabulary between `PhysicalModel` and `ContextCalculator`.
+**No exposed `dx`/`nx`.** Spatial discretisation details (grid spacing, node count) remain internal to `ContextCalculator` implementations and the `Mesh`. No public API of `SolverConfiguration` exposes these quantities <sup>[[INV-1]](#fem-invariants)</sup>.
+ 
+---
+ 
+## Calculator chain ordering
+ 
+At each call to `build_calculator_chain`, the execution order of calculators is determined by a **hybrid two-path algorithm** (DD-009):
  
 ```mermaid
+graph TD
+    A["build_calculator_chain()"] --> B{"any depends_on()\nnon-empty?"}
+    B -->|No| C["Priority path\nstable sort by priority()\nO(n log n)"]
+    B -->|Yes| D["Kahn path\ntopological sort\n+ priority tiebreaker"]
+    D --> E{"cycle\ndetected?"}
+    E -->|Yes| F["OxiflowError::\nCircularDependency"]
+    E -->|No| G["ordered chain"]
+    C --> G
+```
+ 
+### Priority path (fast path)
+ 
+When no calculator declares a non-empty `depends_on()`, calculators are sorted by ascending `priority()` (stable sort). This is the default path — no graph is built, no allocation beyond the sort. A total order by priority cannot contain a cycle.
+ 
+Recommended priority ranges:
+ 
+| Range | Purpose |
+|---|---|
+| 0–49 | System variables (`Time`, `TimeStep`) — injected directly by the solver |
+| 50–99 | External data providers (experimental conditions, physical constants) |
+| 100+ | Derived quantities (default) |
+ 
+### Kahn path (topological sort)
+ 
+When at least one calculator declares a non-empty `depends_on()`, Kahn's algorithm runs on the full dependency graph:
+ 
+- For each calculator C declaring `depends_on: [X]`, an edge is drawn from **every** calculator providing X to C. Multiple providers of X produce multiple edges — all must precede C.
+- Built-in variables (`Time`, `TimeStep`) declared in `depends_on()` are **ignored** when building the graph: they are always available in `ComputeContext` before the chain runs.
+- Within each topological tier (nodes whose predecessors are all resolved), calculators are ordered by ascending `priority()`.
+- A cycle returns `OxiflowError::CircularDependency(ContextVariable)` naming the variable involved.
+```mermaid
 graph LR
-    TC["TimeCalculator\n(built-in)"]
-    GC["GradientCalculator\n(user-supplied)"]
+    TC["TimeCalculator\npriority: 0"]
+    GC["GradientCalculator\npriority: 100\ndepends_on: []"]
+    FC["FluxCalculator\npriority: 150\ndepends_on: [Gradient]"]
     PM["PhysicalModel\nreads context"]
  
-    TC -->|"ContextVariable::Time → Scalar(t)"| CTX["ComputeContext"]
-    GC -->|"ContextVariable::Gradient → VectorField(∇u)"| CTX
+    TC -->|"Time → Scalar(t)"| CTX["ComputeContext"]
+    GC -->|"Gradient → VectorField(∇u)"| CTX
+    FC -->|"Flux → VectorField(F)"| CTX
+    GC --> FC
     CTX -->|"compute_physics(u, ctx)"| PM
 ```
  
-**No exposed `dx`/`nx`.** Spatial discretisation details (grid spacing, node count) remain internal to `ContextCalculator` implementations and the `Mesh`. No public API of `SolverConfiguration` exposes these quantities[^inv1].
+### Practical bound on calculator count
+ 
+The graph construction is O(n² · d), where n is the number of calculators and d the average number of declared dependencies. The sort-based tiebreaker within each tier adds O(n² log n) in the worst case (fully sequential graph).
+ 
+These complexities are acceptable in practice because **the number of calculators in a simulation engine is structurally bounded**. A physically rich scenario typically registers 20 to 30 calculators: spatial gradients, fluxes, temperatures, viscosities, source terms, adsorption isotherms. Reaching 100 calculators would be an architectural warning sign — it signals that concerns are not properly separated or that quantities that should be computed inside `PhysicalModel` are leaking into the calculator chain.
+ 
+The working limit is therefore **n ≤ 100 calculators**. Beyond this threshold, the algorithm remains correct but its quadratic cost becomes measurable. If this limit is ever approached, two targeted improvements suffice without any interface change: replacing the sort-based queue with a `BinaryHeap` (O(log n) per operation) and pre-indexing `provides → Vec<usize>` to make graph construction O(n · d).
  
 ---
  
@@ -210,7 +256,7 @@ src/mesh/
 └── unstructured/       ← RESERVED v2.0.0 (FEM)
 ```
  
-No public API exposes `dx`, `nx`, or raw indices[^inv1]. All spatial references go through the `Mesh` trait
+No public API exposes `dx`, `nx`, or raw indices <sup>[[INV-1]](#fem-invariants)</sup>. All spatial references go through the `Mesh` trait
 ([Mesh abstraction interface](https://github.com/biface/oxiflow/issues/7),
 [mesh module organisation](https://github.com/biface/oxiflow/issues/56)).
  
@@ -231,7 +277,7 @@ No public API exposes `dx`, `nx`, or raw indices[^inv1]. All spatial references 
  
 Tensors of rank higher than 4 are outside the project scope. They may be contributed by third-party execution frameworks.
  
-Covariant transformation semantics (`D'_ij = J_ik · D_kl · J_jl^T`) belong to `DiscreteOperator` (INV-2, v0.5.0), not to the data container.
+Covariant transformation semantics (`D'_ij = J_ik · D_kl · J_jl^T`) belong to `DiscreteOperator` <sup>[[INV-2]](#fem-invariants)</sup>, not to the data container.
  
 ---
  
@@ -249,7 +295,9 @@ Covariant transformation semantics (`D'_ij = J_ik · D_kl · J_jl^T`) belong to 
 ## Design decision index
  
 See [GitHub issues — type: decision](https://github.com/biface/oxiflow/issues?q=label%3A%22type%3A+decision%22)
-
+ 
+---
+ 
 <a name="French"></a>
 # Principes d'architecture
  
@@ -317,7 +365,7 @@ graph TD
 Il déclare les variables dont il a besoin (trait `RequiresContext`) et calcule la dérivée temporelle $∂u/∂t$ à chaque pas de temps via `compute_physics()`. C'est l'implémentation concrète d'un domaine physique (chromatographie, transfert thermique, etc.).
  
 **`ContextCalculator`** — Le fournisseur de contexte.
-Il produit une `ContextValue` (scalaire, vecteur, champ nodal…) à partir de l'état courant de la simulation. Les calculateurs sont chaînés par le solveur dans un ordre topologique : chaque calculateur peut dépendre du résultat d'un autre.
+Il produit une `ContextValue` (scalaire, vecteur, champ nodal…) à partir de l'état courant de la simulation. Les calculateurs sont chaînés par le solveur dans un ordre d'exécution déterminé : chaque calculateur peut dépendre du résultat d'un autre. Voir [Ordonnancement de la chaîne de calculateurs](#ordonnancement-de-la-chaîne-de-calculateurs) ci-dessous.
  
 **`Solver`** — L'orchestrateur.
 Il reçoit un `Scenario` et une `SolverConfiguration`, exécute la boucle temporelle, et produit un `SimulationResult`. Il ne connaît pas la physique : il sait seulement dans quel ordre appeler les composants.
@@ -334,7 +382,7 @@ Regroupe la configuration temporelle (`TimeConfiguration`), le choix de l'intég
  
 ## Scenario — du domaine unique au multi-domaine
  
-`Scenario` est conçu pour le multi-domaine dès le premier jalon. Le cas mono-domaine ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) est le cas dégénéré : un seul `Domain` dans le vecteur. La conception du couplage[^3] apparaît à partir de la version v0.3.0.
+`Scenario` est conçu pour le multi-domaine dès le premier jalon. Le cas mono-domaine ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) est le cas dégénéré : un seul `Domain` dans le vecteur. Le couplage inter-domaines <sup>[[INV-3]](#invariants-fem)</sup> apparaît à partir de la version v0.3.0.
  
 ```
 Scenario
@@ -343,7 +391,7 @@ Scenario
 │       ├── id: DomainId           ← identifiant unique (Hash + Eq)
 │       ├── model: Box<dyn PhysicalModel>
 │       ├── mesh:  Box<dyn Mesh>
-│       └── boundary_conditions    (réservé v0.2.0)
+│       └── boundary_conditions    Vec<Box<dyn BoundaryCondition>> (v0.2.0)
 ├── couplings: Vec<CouplingOp>     (réservé v0.3.0, INV-3)
 ├── interfaces: Vec<Interface>     (réservé v0.3.0)
 └── t_start: f64
@@ -377,7 +425,7 @@ sequenceDiagram
 **Validation.** `Scenario::validate()` détecte les incohérences avant l'exécution : maillages incompatibles, identifiants de domaine en double, besoins en contexte non couverts. Un `OxiflowError` explicite est retourné à l'utilisateur plutôt qu'un résultat silencieusement incorrect.
  
 **Helpers ergonomiques.**
-Ce choix initial évite d'avoir à concevoir plusieurs structures (`Scenario`, `MultiDomainScenario`) ; le coût est légèrement plus important à la première implémentation, mais il est rentable pour la suite des développements. Pour faciliter l'accès et l'usage, des fonctions de type *helper* sont construites pour réduire le coût des usages simples.
+Ce choix initial évite d'avoir à concevoir plusieurs structures (`Scenario`, `MultiDomainScenario`) ; le coût est légèrement plus important à la première implémentation, mais il est rentable pour la suite des développements. Des fonctions de type *helper* réduisent le coût des usages simples :
  
 ```rust
 // v0.1.0 — domaine unique, t_start = 0
@@ -386,8 +434,8 @@ Scenario::single(model, mesh)
 // v0.1.0 — avec temps de départ personnalisé
 Scenario::single_from(model, mesh, t_start)
  
-// v0.2.0 — ajout de conditions aux limites
-scenario.with_bcs(bcs)
+// v0.2.0 — ajout de conditions aux limites (via le builder Domain)
+Domain::new(id, model, mesh).with_boundary_conditions(bcs)
  
 // v0.3.0 — ajout d'un opérateur de couplage
 scenario.with_coupling(op)
@@ -413,20 +461,66 @@ pub struct TimeConfiguration {
 }
 ```
  
-**Chaîne des calculateurs.** Le solveur exécute les calculateurs dans un ordre topologique (dépendances résolues à l'initialisation). Chaque calculateur produit une `ContextValue` indexée par une `ContextVariable` — clé `Hash + Eq` qui sert de vocabulaire commun entre `PhysicalModel` et `ContextCalculator`.
+**Intégration sans `dx`/`nx` exposés.** Les détails de discrétisation spatiale (pas de grille, nombre de nœuds) restent à l'intérieur des `ContextCalculator` et du `Mesh`. Aucune API publique de `SolverConfiguration` n'expose ces grandeurs <sup>[[INV-1]](#invariants-fem)</sup>.
+ 
+---
+ 
+## Ordonnancement de la chaîne de calculateurs
+ 
+À chaque appel à `build_calculator_chain`, l'ordre d'exécution des calculateurs est déterminé par un **algorithme hybride à deux chemins** (DD-009) :
  
 ```mermaid
+graph TD
+    A["build_calculator_chain()"] --> B{"un depends_on()\nnon vide ?"}
+    B -->|Non| C["Chemin priorité\ntri stable par priority()\nO(n log n)"]
+    B -->|Oui| D["Chemin Kahn\ntri topologique\n+ tiebreaker priorité"]
+    D --> E{"cycle\ndétecté ?"}
+    E -->|Oui| F["OxiflowError::\nCircularDependency"]
+    E -->|Non| G["chaîne ordonnée"]
+    C --> G
+```
+ 
+### Chemin priorité (fast path)
+ 
+Lorsqu'aucun calculateur ne déclare un `depends_on()` non vide, les calculateurs sont triés par `priority()` croissant (tri stable). C'est le chemin par défaut — aucun graphe n'est construit. Un ordre total par priorité ne peut pas contenir de cycle.
+ 
+Plages de priorité recommandées :
+ 
+| Plage | Usage |
+|---|---|
+| 0–49 | Variables système (`Time`, `TimeStep`) — injectées directement par le solveur |
+| 50–99 | Fournisseurs de données externes (conditions expérimentales, constantes physiques) |
+| 100+ | Quantités dérivées (valeur par défaut) |
+ 
+### Chemin Kahn (tri topologique)
+ 
+Dès qu'un calculateur déclare un `depends_on()` non vide, l'algorithme de Kahn s'applique sur le graphe de dépendances complet :
+ 
+- Pour chaque calculateur C déclarant `depends_on: [X]`, une arête est tracée de **chaque** calculateur fournissant X vers C. Plusieurs fournisseurs de X produisent plusieurs arêtes — tous doivent précéder C.
+- Les variables built-in (`Time`, `TimeStep`) déclarées dans `depends_on()` sont **ignorées** lors de la construction du graphe : elles sont toujours disponibles dans `ComputeContext` avant l'exécution de la chaîne.
+- Au sein de chaque tier topologique (nœuds dont tous les prédécesseurs sont résolus), les calculateurs sont triés par `priority()` croissant.
+- Un cycle retourne `OxiflowError::CircularDependency(ContextVariable)` en nommant la variable impliquée.
+```mermaid
 graph LR
-    TC["TimeCalculator\n(built-in)"]
-    GC["GradientCalculator\n(fourni par l'utilisateur)"]
+    TC["TimeCalculator\npriorité : 0"]
+    GC["GradientCalculator\npriorité : 100\ndepends_on : []"]
+    FC["FluxCalculator\npriorité : 150\ndepends_on : [Gradient]"]
     PM["PhysicalModel\nlit le contexte"]
  
-    TC -->|"ContextVariable::Time → Scalar(t)"| CTX["ComputeContext"]
-    GC -->|"ContextVariable::Gradient → VectorField(∇u)"| CTX
+    TC -->|"Time → Scalar(t)"| CTX["ComputeContext"]
+    GC -->|"Gradient → VectorField(∇u)"| CTX
+    FC -->|"Flux → VectorField(F)"| CTX
+    GC --> FC
     CTX -->|"compute_physics(u, ctx)"| PM
 ```
  
-**Intégration sans `dx`/`nx` exposés.** Les détails de discrétisation spatiale (pas de grille, nombre de nœuds) restent à l'intérieur des `ContextCalculator` et du `Mesh`. Aucune API publique de `SolverConfiguration` n'expose ces grandeurs.[^1]
+### Limite pratique sur le nombre de calculateurs
+ 
+La construction du graphe est en O(n² · d), où n est le nombre de calculateurs et d le nombre moyen de dépendances déclarées. Le tri à l'intérieur de chaque tier ajoute O(n² log n) dans le pire cas (graphe entièrement séquentiel).
+ 
+Ces complexités sont acceptables en pratique car **le nombre de calculateurs dans un moteur de simulation est structurellement borné**. Un scénario physiquement riche en enregistre typiquement 20 à 30 : gradients spatiaux, flux, températures, viscosités, termes sources, isothermes d'adsorption. Atteindre 100 calculateurs constituerait un signal d'alerte architectural — cela indiquerait que les responsabilités ne sont pas correctement séparées, ou que des quantités qui devraient être calculées dans `PhysicalModel` fuient dans la chaîne de calculateurs.
+ 
+La limite de bon fonctionnement est donc **n ≤ 100 calculateurs**. Au-delà, l'algorithme reste correct mais son coût quadratique devient mesurable. Si cette limite devait être approchée, deux améliorations ciblées suffiraient sans modifier l'interface : remplacer la file triée par un `BinaryHeap` (O(log n) par opération) et pré-indexer `provides → Vec<usize>` pour rendre la construction du graphe en O(n · d).
  
 ---
  
@@ -462,8 +556,8 @@ src/mesh/
 └── unstructured/       ← RÉSERVÉ v2.0.0 (FEM)
 ```
  
-Aucune API publique n'expose `dx`, `nx` ou des indices bruts[^inv1]. Toute référence spatiale passe par le trait `Mesh` ([Interface d'abstraction du maillage](https://github.com/biface/oxiflow/issues/7), [organisation du module de maillage](https://github.com/biface/oxiflow/issues/56)).
-
+Aucune API publique n'expose `dx`, `nx` ou des indices bruts <sup>[[INV-1]](#invariants-fem)</sup>. Toute référence spatiale passe par le trait `Mesh` ([Interface d'abstraction du maillage](https://github.com/biface/oxiflow/issues/7), [organisation du module de maillage](https://github.com/biface/oxiflow/issues/56)).
+ 
 ---
  
 ## ContextValue — deux axes orthogonaux
@@ -481,7 +575,7 @@ Aucune API publique n'expose `dx`, `nx` ou des indices bruts[^inv1]. Toute réf�
  
 Les tenseurs de rang supérieur à 4 ne sont pas dans le périmètre des travaux. Ils peuvent faire l'objet d'un apport en tierce partie dans des cadres d'exécution dédiés.
  
-La sémantique de transformation covariante (`D'_ij = J_ik · D_kl · J_jl^T`) appartient à `DiscreteOperator` ([^2], v0.5.0), pas au conteneur de données.
+La sémantique de transformation covariante (`D'_ij = J_ik · D_kl · J_jl^T`) appartient à `DiscreteOperator` <sup>[[INV-2]](#invariants-fem)</sup>, pas au conteneur de données.
  
 ---
  
@@ -500,9 +594,3 @@ La sémantique de transformation covariante (`D'_ij = J_ik · D_kl · J_jl^T`) a
  
 Voir [issues GitHub — type: decision](https://github.com/biface/oxiflow/issues?q=label%3A%22type%3A+decision%22)
  
-[^1]: INV-1 — Pas de `dx`/`nx` dans l'API publique (actif depuis v0.1.0).
-[^2]: INV-2 - Intégrateurs découplés du schéma spatial (actif depuis v0.5.0)
-[^3]: INV-3 — Couplage inter-domaines uniquement via `CouplingOperator` (actif depuis v0.3.0).
-[^inv1]: INV-1 — No `dx`/`nx` in the public API (active from v0.1.0).
-[^inv3]: INV-3 — Cross-domain coupling only via `CouplingOperator` (active from v0.3.0).
-
