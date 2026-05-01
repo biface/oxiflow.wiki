@@ -1,7 +1,7 @@
-<a name="english"></a>
+<a name="English"></a>
 # Architecture principles
  
-🇬🇧 English | [🇫🇷 Français](#french)
+🇬🇧 English | [🇫🇷 Français](#French)
  
 ---
  
@@ -250,10 +250,10 @@ Covariant transformation semantics (`D'_ij = J_ik · D_kl · J_jl^T`) belong to 
  
 See [GitHub issues — type: decision](https://github.com/biface/oxiflow/issues?q=label%3A%22type%3A+decision%22)
 
-<a name="frenche"></a>
+<a name="French"></a>
 # Principes d'architecture
  
-[🇬🇧 English](#english) | 🇫🇷 Français
+[🇬🇧 English](#English) | 🇫🇷 Français
  
 ---
  
