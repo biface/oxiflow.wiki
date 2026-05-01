@@ -8,8 +8,8 @@ $$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x},
 ## Documents
 
 - [Architecture](Architecture#English)
-- [Physical domains & equations](Equations-EN)
-- [Numerical integrators & Solvers](Solvers-EN)
+- [Physical domains & equations](Physical-equations#English)
+- Numerical integrators & Solvers
 
 # 🇫🇷 Note d'introduction et d'explication sur Oxiflow
 
@@ -22,8 +22,8 @@ $$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x},
 ## Documents
 
 - [Architecture](Architecture#French)
-- [Équations et domaines physiques](Equations-FR)
-- [Intégration et solveurs numériques](Solvers-FR)
+- [Équations et domaines physiques](Physical-equations#French)
+- Intégration et solveurs numériques
  
 ---
  
