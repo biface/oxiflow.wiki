@@ -7,7 +7,7 @@ $$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x},
 
 ## Documents
 
-- [Architecture](Architecture-EN)
+- [Architecture](Architecture#English)
 - [Physical domains & equations](Equations-EN)
 - [Numerical integrators & Solvers](Solvers-EN)
 
@@ -21,7 +21,7 @@ $$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x},
 
 ## Documents
 
-- [Architecture](Architecture-FR)
+- [Architecture](Architecture#French)
 - [Équations et domaines physiques](Equations-FR)
 - [Intégration et solveurs numériques](Solvers-FR)
  
