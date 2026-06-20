@@ -3,6 +3,8 @@
  
 🇬🇧 English | [🇫🇷 Français](#French)
  
+> **Versioning note:** this document describes the architecture as revised in oxiflow **v0.4.0**. Public APIs are not guaranteed stable before **v1.0.0** (SemVer strict, enforced via `cargo-semver-checks` in the release pipeline) — names, signatures, and structures described here may still change.
+ 
 ---
  
 ## Separation: What and how…
@@ -92,33 +94,41 @@ Scenario
 │       ├── model: Box<dyn PhysicalModel>
 │       ├── mesh:  Box<dyn Mesh>
 │       └── boundary_conditions    Vec<Box<dyn BoundaryCondition>> (v0.2.0)
-├── couplings: Vec<CouplingOp>     (reserved v0.3.0, INV-3)
-├── interfaces: Vec<Interface>     (reserved v0.3.0)
+├── couplings: Vec<CouplingOp>     (delivered v0.3.0, INV-3)
+├── interfaces: Vec<Interface>     (delivered v0.3.0)
 └── t_start: f64
 ```
  
 ### Chaining in multi-domain mode
  
-In multi-domain mode, domains are not independent: they exchange information at interfaces. The chaining follows a contractual protocol:
+In multi-domain mode, domains are not independent: they exchange information at interfaces. `Solver` itself stays single-domain by design (see below) — chaining across domains is the responsibility of a dedicated orchestration layer:
  
 ```mermaid
 sequenceDiagram
-    participant S as Solver
-    participant D1 as Domain 1
-    participant D2 as Domain 2
+    participant O as MultiDomainOrchestrator
+    participant D1 as Domain 1 (own SteppableSolver)
+    participant D2 as Domain 2 (own SteppableSolver)
     participant COP as CouplingOperator
  
-    loop each step dt
-        S->>D1: context_calculators → compute_physics
-        S->>D2: context_calculators → compute_physics
-        S->>COP: exchange(interface, D1.state, D2.state)
-        note over COP: flux · continuity · constraint
-        S->>D1: apply coupling flux
-        S->>D2: apply coupling flux
-        S->>D1: integrate → u_next
-        S->>D2: integrate → u_next
+    loop each synchronised step dt
+        O->>D1: step() — calculators → BCs → compute_physics → integrate
+        O->>D2: step() — calculators → BCs → compute_physics → integrate
+        O->>COP: apply(MultiDomainState, ctx, interface)
+        note over COP: reads source, writes target only — never modifies source
     end
 ```
+ 
+Each domain fully advances through its own [contractual execution order](#contractual-execution-order) *before* any coupling happens — coupling never interleaves with a single domain's own calculators/BCs/physics/integration sequence, it acts strictly between completed steps.
+ 
+### Multi-domain orchestration — `SteppableSolver` and `MultiDomainOrchestrator` (step() primitive and orchestrator)
+ 
+`Solver::solve()` is deliberately kept single-domain. Generalising it to drive several domains internally would force every coupled domain through the *same* integrator — incompatible with letting each domain pick the method that suits its own physics (a lahar domain might run `ForwardEulerSolver` while a lake domain runs `RK4Solver`, in the same coupled run). This is *partitioned* coupling, as opposed to *monolithic* coupling — the standard split in multiphysics codes (FSI, conjugate heat transfer).
+ 
+Instead, two pieces sit on top of the existing single-domain solvers, both additive — neither changes `Solver` or `SimulationResult`:
+ 
+- **`SteppableSolver: Solver`** exposes a single-step primitive (`step()`) extracted from each solver's existing per-step body — no new numerics, just a clean per-domain, per-step entry point.
+- **`MultiDomainOrchestrator`** associates one `Box<dyn SteppableSolver>` per domain, advances every domain by one step with its own solver, assembles the result into a `MultiDomainState`, then invokes every registered `CouplingOperator` (declaration order) before the next step.
+**v1 scope: `dt` is synchronised across all domains.** Per-domain `dt` (multirate / sub-cycling) — interface time interpolation, coupling stability — is a substantially harder problem, deliberately deferred until a concrete case requires it.
  
 **Requirement aggregation.** `Scenario::context_requirements()` walks all domains, collects `required_variables()` from each physical model (and, from v0.2.0, from each boundary condition), and deduplicates. The solver verifies that the calculators supplied in `SolverConfiguration` cover all requirements before starting the loop.
  
@@ -303,6 +313,8 @@ See [GitHub issues — type: decision](https://github.com/biface/oxiflow/issues?
  
 [🇬🇧 English](#English) | 🇫🇷 Français
  
+> **Note de versionnement :** ce document décrit l'architecture telle que révisée en **v0.4.0** d'oxiflow. La stabilité des API publiques n'est garantie qu'à partir de **v1.0.0** (SemVer strict, vérifié via `cargo-semver-checks` dans le pipeline de release) — les noms, signatures et structures décrits ici peuvent encore évoluer.
+ 
 ---
  
 ## Séparation : Quoi et comment…
@@ -392,33 +404,41 @@ Scenario
 │       ├── model: Box<dyn PhysicalModel>
 │       ├── mesh:  Box<dyn Mesh>
 │       └── boundary_conditions    Vec<Box<dyn BoundaryCondition>> (v0.2.0)
-├── couplings: Vec<CouplingOp>     (réservé v0.3.0, INV-3)
-├── interfaces: Vec<Interface>     (réservé v0.3.0)
+├── couplings: Vec<CouplingOp>     (livré v0.3.0, INV-3)
+├── interfaces: Vec<Interface>     (livré v0.3.0)
 └── t_start: f64
 ```
  
 ### Enchaînement en mode multi-domaine
  
-En mode multi-domaine, les domaines ne sont pas indépendants : ils échangent de l'information aux interfaces. L'enchaînement suit un protocole contractuel :
+En mode multi-domaine, les domaines ne sont pas indépendants : ils échangent de l'information aux interfaces. `Solver` lui-même reste mono-domaine par construction (voir ci-dessous) — l'enchaînement entre domaines est la responsabilité d'une couche d'orchestration dédiée :
  
 ```mermaid
 sequenceDiagram
-    participant S as Solver
-    participant D1 as Domain 1
-    participant D2 as Domain 2
+    participant O as MultiDomainOrchestrator
+    participant D1 as Domaine 1 (son propre SteppableSolver)
+    participant D2 as Domaine 2 (son propre SteppableSolver)
     participant COP as CouplingOperator
  
-    loop chaque pas dt
-        S->>D1: context_calculators → compute_physics
-        S->>D2: context_calculators → compute_physics
-        S->>COP: exchange(interface, D1.state, D2.state)
-        note over COP: flux · continuité · contrainte
-        S->>D1: apply coupling flux
-        S->>D2: apply coupling flux
-        S->>D1: integrate → u_next
-        S->>D2: integrate → u_next
+    loop chaque pas synchronisé dt
+        O->>D1: step() — calculateurs → BC → compute_physics → intégration
+        O->>D2: step() — calculateurs → BC → compute_physics → intégration
+        O->>COP: apply(MultiDomainState, ctx, interface)
+        note over COP: lit la source, écrit uniquement la cible — ne modifie jamais la source
     end
 ```
+ 
+Chaque domaine avance entièrement selon son propre [ordre d'exécution contractuel](#ordre-dexécution-contractuel) *avant* tout couplage — le couplage ne s'entrelace jamais avec la séquence calculateurs/BC/physique/intégration d'un domaine, il agit strictement entre deux pas complets.
+ 
+### Orchestration multi-domaine — `SteppableSolver` et `MultiDomainOrchestrator` (primitive step() et orchestrateur)
+ 
+`Solver::solve()` reste volontairement mono-domaine. Le généraliser pour piloter plusieurs domaines en interne forcerait tout domaine couplé à passer par le *même* intégrateur — incompatible avec le fait de laisser chaque domaine choisir la méthode adaptée à sa propre physique (un domaine lahar pourrait tourner sous `ForwardEulerSolver` pendant qu'un domaine lac tourne sous `RK4Solver`, dans la même exécution couplée). C'est un couplage *partitionné*, par opposition à un couplage *monolithique* — la séparation standard dans les codes multiphysiques (FSI, thermique conjugué).
+ 
+À la place, deux briques se posent au-dessus des solveurs mono-domaine existants, toutes deux additives — ni l'une ni l'autre ne change `Solver` ni `SimulationResult` :
+ 
+- **`SteppableSolver: Solver`** expose une primitive de pas unique (`step()`), extraite du corps existant de chaque solveur — aucune nouvelle logique numérique, juste un point d'entrée propre par domaine, par pas.
+- **`MultiDomainOrchestrator`** associe un `Box<dyn SteppableSolver>` par domaine, avance chaque domaine d'un pas avec son propre solveur, assemble le résultat dans un `MultiDomainState`, puis invoque chaque `CouplingOperator` enregistré (dans l'ordre de déclaration) avant le pas suivant.
+**Périmètre v1 : le `dt` est synchronisé entre tous les domaines.** Le `dt` par domaine (multi-rate / sous-cyclage) — interpolation temporelle à l'interface, stabilité du couplage — est un problème nettement plus dur, délibérément reporté tant qu'aucun cas concret ne l'exige.
  
 **Agrégation des besoins.** `Scenario::context_requirements()` parcourt tous les domaines, collecte les `required_variables()` de chaque modèle physique (et, à v0.2.0, de chaque condition aux limites), et déduplique. Le solveur vérifie que les calculateurs fournis dans `SolverConfiguration` couvrent l'intégralité de ces besoins avant de lancer la boucle.
  
@@ -593,4 +613,3 @@ La sémantique de transformation covariante (`D'_ij = J_ik · D_kl · J_jl^T`) a
 ## Index des décisions de design
  
 Voir [issues GitHub — type: decision](https://github.com/biface/oxiflow/issues?q=label%3A%22type%3A+decision%22)
- 
