@@ -1,0 +1,34 @@
+<svg viewBox="0 0 480 300" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">
+  <rect x="0" y="0" width="480" height="300" fill="#ffffff"/>
+
+  <line x1="40" y1="250" x2="450" y2="250" stroke="#333333" stroke-width="1.5"/>
+  <line x1="40" y1="250" x2="40" y2="30" stroke="#333333" stroke-width="1.5"/>
+  <text x="455" y="255" font-size="14" fill="#333333">t</text>
+  <text x="18" y="35" font-size="14" fill="#333333">u</text>
+
+  <!-- true solution: a very stiff mode, collapses to ~0 almost immediately -->
+  <path d="M 80 70 C 100 200, 120 240, 160 245 L 430 247"
+        fill="none" stroke="#1f6f8b" stroke-width="2.5"/>
+  <text x="330" y="235" font-size="13" fill="#1f6f8b">true u(t): decays almost</text>
+  <text x="330" y="250" font-size="13" fill="#1f6f8b">instantly (very stiff mode)</text>
+
+  <!-- Backward Euler points: u0 then collapses to ~0 in one step, then tracks baseline -->
+  <circle cx="80" cy="70" r="5" fill="#333333"/>
+  <text x="65" y="60" font-size="13" fill="#333333">u&#8319;</text>
+  <line x1="80" y1="250" x2="80" y2="260" stroke="#999999"/>
+  <text x="72" y="275" font-size="12" fill="#333333">t&#8319;</text>
+
+  <line x1="80" y1="70" x2="220" y2="245" stroke="#e07b00" stroke-width="2"/>
+  <circle cx="220" cy="245" r="5" fill="#e07b00"/>
+  <line x1="220" y1="250" x2="220" y2="260" stroke="#999999"/>
+  <text x="205" y="275" font-size="12" fill="#333333">t&#8319;&#8314;&#185;</text>
+
+  <circle cx="330" cy="247" r="4" fill="#e07b00"/>
+  <line x1="220" y1="245" x2="330" y2="247" stroke="#e07b00" stroke-width="2"/>
+  <line x1="330" y1="250" x2="330" y2="260" stroke="#999999"/>
+  <text x="315" y="275" font-size="12" fill="#333333">t&#8319;&#8314;&#178;</text>
+
+  <text x="130" y="95" font-size="13" fill="#e07b00">Backward Euler: one step already</text>
+  <text x="130" y="112" font-size="13" fill="#e07b00">collapses close to the true baseline</text>
+  <text x="130" y="129" font-size="12" fill="#e07b00">(R(z) &#8594; 0: L-stable)</text>
+</svg>
