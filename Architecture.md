@@ -3,13 +3,13 @@
  
 🇬🇧 English | [🇫🇷 Français](#French)
  
-> **Versioning note:** this document describes the architecture as revised in oxiflow **v0.4.0**. Public APIs are not guaranteed stable before **v1.0.0** (SemVer strict, enforced via `cargo-semver-checks` in the release pipeline) — names, signatures, and structures described here may still change.
+> **Versioning note:** this document describes the architecture as of oxiflow **v0.8.0**. Public APIs are not guaranteed stable before **v1.0.0** (SemVer strict, enforced via `cargo-semver-checks` in the release pipeline) — names, signatures, and structures described here may still change.
  
 ---
  
 ## Separation: What and how…
  
-The oxiflow development model enforces a strict three-pole separation:
+The oxiflow development model enforces a strict three-pole separation. Its motivation is a single requirement, not an abstract preference: **a physical model must be strictly independent of the numerical method that resolves it.** The same `PhysicalModel` — chromatography, heat transfer, whatever the domain — must run unchanged under `ForwardEulerSolver`, `BackwardEulerSolver`, `RK4Solver`, or any future integrator, without either side knowing about the other. This single requirement is what forces the architecture apart into three core components (one that computes the physics, one that resolves it numerically, one that supplies context) and two linking elements (one declaring *what* problem is being solved, one declaring *how* it is being resolved), rather than a single monolithic type: fusing model and solver would silently forbid ever swapping the resolution method for a given physics.
  
 ```mermaid
 graph TD
@@ -64,7 +64,7 @@ graph TD
 ### The three core components
  
 **`PhysicalModel`** — The computational core.
-It declares the variables it needs (trait `RequiresContext`) and computes the time derivative $∂u/∂t$ at each time step via `compute_physics()`. It is the concrete implementation of a physical domain (chromatography, heat transfer, etc.).
+It declares the variables it needs (trait `RequiresContext`) and computes the time derivative $∂u/∂t$ at each time step via `compute_physics()`. Two concrete forms exist: a direct implementation of a physical domain (chromatography, heat transfer, etc.), or `DiscretizedModel<Op>` — an adapter that wires a spatial scheme (FV, WENO) into `compute_physics()` unchanged (see [Spatial discretization operators](#spatial-discretization-operators--inv-2) below).
  
 **`ContextCalculator`** — The context provider.
 It produces a `ContextValue` (scalar, vector, nodal field…) from the current simulation state. Calculators are chained by the solver in a determined execution order: each calculator may depend on the result of another. See [Calculator chain ordering](#calculator-chain-ordering) below.
@@ -160,7 +160,7 @@ scenario.with_coupling(op)
 ```rust
 pub struct SolverConfiguration {
     pub time:        TimeConfiguration,               // how far and at what step
-    pub integrator:  IntegratorKind,                  // Euler, RK4, DoPri45 (v0.4.0)…
+    pub integrator:  IntegratorKind,                  // Euler, RK4, DoPri45, BackwardEuler…
     pub calculators: Vec<Box<dyn ContextCalculator>>, // user-supplied context
 }
  
@@ -171,7 +171,107 @@ pub struct TimeConfiguration {
 }
 ```
  
-**No exposed `dx`/`nx`.** Spatial discretisation details (grid spacing, node count) remain internal to `ContextCalculator` implementations and the `Mesh`. No public API of `SolverConfiguration` exposes these quantities <sup>[[INV-1]](#fem-invariants)</sup>.
+**No exposed `dx`/`nx`.** Spatial discretisation details (grid spacing, node count) remain internal to `ContextCalculator` implementations, `Mesh`, and the spatial operators (see [below](#spatial-discretization-operators--inv-2)). No public API of `SolverConfiguration` exposes these quantities <sup>[[INV-1]](#fem-invariants)</sup>.
+ 
+### Two ways to say which integrator: label vs. build
+ 
+`IntegratorKind` (above) is a pure descriptive label attached to an already-built `Solver` — it identifies which method is running, nothing more. Building the solver itself, with every HOW-side knob a given method exposes, goes through a second, sibling type: `IntegratorSpec`. `TryFrom<IntegratorSpec> for Box<dyn Solver>` is the single bridge between the two — a spec is consumed exactly once, at construction time, into a concrete solver carrying its own `IntegratorKind` label from then on.
+ 
+```rust
+pub enum IntegratorSpec {
+    BackwardEuler { newton: NewtonSpec, sparse: Option<SparseSpec> },
+    CrankNicolson { newton: NewtonSpec, sparse: Option<SparseSpec> },
+    BDF2          { newton: NewtonSpec }, // no sparse fields — see below
+    // Euler, RK4, DoPri45, Imex: IntegratorKind is sufficient, no spec variant needed
+}
+```
+ 
+`IntegratorSpec` exists specifically because it is serialisable (`serde`) — a scenario's numerical configuration can be described in a config file and deserialised straight into a running solver, rather than assembled by hand through builder calls. Only the implicit integrators need one: `Euler`/`RK4`/`DoPri45`/`Imex` have nothing beyond `IntegratorKind` to configure.
+ 
+### Dense or sparse: a HOW-only choice
+ 
+Every implicit integrator (`BackwardEuler`, `CrankNicolson`, `BDF2`) solves a linear system at each Newton step. Two solver families exist behind the same interface — `SparseLinearSolver`, a trait sibling to the dense path, not a sub-trait of it, following the same non-inheritance discipline as `FluxDivergenceOperator`/`DiscreteOperator` below. Selection is explicit, never inferred from problem size:
+ 
+```rust
+solver.with_sparse_solver(FaerSparseSolver::default())
+      .with_jacobian_bandwidth(scheme.stencil_radius()) // HOW reads a HOW-side property
+```
+ 
+`jacobian_bandwidth` is asserted by the caller, never read back from a `PhysicalModel` — bandwidth is a property of the numerical scheme in use (`stencil_radius()`, see [below](#spatial-discretization-operators--inv-2)), not of the physics itself. **Known gap:** `BDF2Solver` has no sparse builders yet — `IntegratorSpec::BDF2` deliberately carries no `sparse` field until that parity is delivered.
+ 
+### Newton iteration for implicit integrators
+ 
+`BackwardEuler`, `CrankNicolson`, and `BDF2` all resolve their implicit step through one shared, generic convergence loop (`NewtonConvergence`, `JacobianStrategy`), configured identically across the three:
+ 
+```rust
+solver.with_newton_convergence(NewtonConvergence::CombinedOr { tol_abs: 1e-8, tol_rel: 1e-6 })
+      .with_jacobian_strategy(JacobianStrategy::ModifiedWithStagnationCheck)
+      .with_max_newton_iterations(20)
+```
+ 
+The dense/sparse dispatch above stays entirely agnostic to this loop — a Newton step calls whichever linear solve is configured, without knowing which one it got.
+ 
+### GPU dispatch — the same HOW discipline, down to the hardware
+ 
+`src/solver/gpu/`, gated behind the `gpu` feature, extends the same posture one level further: which *hardware* executes the linear algebra is resolved entirely on the HOW side, never touching `PhysicalModel`/`Domain`/`Scenario`. Backend selection (`wgpu`, restricted to Vulkan/Metal/DX12 — no browser/mobile targets), dispatch (always active once the feature is compiled in — the flag itself is the opt-in, unlike the runtime-configurable `parallel_threshold`), and adapter acquisition (automatic, blocking, an explicit `OxiflowError::GpuUnavailable` on failure rather than a silent CPU fallback) are all fixed at the solver-configuration boundary — symmetrically to `jacobian_bandwidth`/`sparse_threshold` above.
+ 
+---
+ 
+<a name="spatial-discretization-operators--inv-2"></a>
+## Spatial discretization operators — INV-2
+ 
+A discretized field only ever carries point values — nodal samples or cell averages. Computing what the physics actually needs from it — a gradient `∂u/∂x`, a Laplacian `∂²u/∂x²`, or the complete flux divergence `∇·F(u, ∇u)` of the canonical form — requires a numerical approximation scheme; none of these quantities exist directly in the discrete data. This is a numerical-methods problem in its own right, prior to any architectural choice: it would exist even in a single-file script with no traits at all.
+ 
+What the architecture *does* decide is how to organise the resulting code once that numerical problem is solved — and here two genuinely different needs emerge, not one. Some quantities (`∂u/∂x`, `∂²u/∂x²`) are a pure function of the field and the mesh: no physical parameter ever enters the computation, only `dx`. Others — the complete `∇·F(u, ∇u)` term — need physical parameters (an advection velocity, a diffusion coefficient) that may vary in space or time, i.e. context. Recognising that these are two distinct problems, not one generic-over-everything trait forced to cover both, is what INV-2 formalises: spatial discretisation is decoupled from the rest of the engine through two **sibling** traits, and a scheme is never called directly by a consumer:
+ 
+```mermaid
+graph TD
+    DO["DiscreteOperator\nraw ∂u/∂x, ∂²u/∂x²\nno context needed"]
+    FDO["FluxDivergenceOperator\ncomplete ∇·F(u, ∇u)\nneeds physical parameters"]
+    CC["ContextCalculator\n(e.g. FDGradientCalculator)"]
+    DM["DiscretizedModel&lt;Op&gt;"]
+ 
+    DO -->|"consumed transparently\n(DD-012)"| CC
+    FDO -->|"wired in directly\n(DD-038/039)"| DM
+```
+ 
+**`DiscreteOperator`** — raw differential quantities (`∂u/∂x`, `∂²u/∂x²`) that never need physical parameters or context access; `dx` comes from the mesh alone. Consumed transparently through `ContextCalculator` (e.g. `FDGradientCalculator`) — a model declares a required context variable and never knows which scheme produced it (DD-012).
+ 
+**`FluxDivergenceOperator`** — the complete `∇·F(u, ∇u)` term, which does need physical parameters (advection velocity, diffusion coefficient) that may be space/time-varying. Carries `ctx: &ComputeContext` and `RequiresContext` directly on `apply()`. Consumed by `DiscretizedModel<Op>` (DD-038, DD-039).
+ 
+**Selection criterion for a new scheme:** does it need per-call access to physical context, or does it reduce to a local differentiation from mesh data alone? The former implements `FluxDivergenceOperator`; the latter implements `DiscreteOperator`. The two are siblings, not a sub-trait relationship — their `apply()` signatures diverge (with/without `ctx`), so inheritance could not cleanly reuse the parent method, and forcing `ctx` onto every FD scheme (which never needs it) was rejected (DD-012, amendment 2).
+ 
+| Type | Scheme | Trait | Milestone |
+|---|---|---|---|
+| `fd::UpwindGradient`, `fd::CenteredGradient`, `fd::CenteredLaplacian` | FD | `DiscreteOperator` | v0.5.0 |
+| `fv::FVCenteredFlux`, `fv::FVUpwindFlux` | FV | `FluxDivergenceOperator` | v0.5.0 |
+| `weno::WENO3`, `weno::WENO5` | WENO | `FluxDivergenceOperator` | v0.5.0 |
+| `limiters::LimitedFlux` (`MinMod`/`VanLeer`/`Superbee`) | MUSCL | `FluxDivergenceOperator` | v0.5.0 |
+| `adaptive::AdaptiveFlux` (WENO3/limiter blend, Péclet-gated) | — | `FluxDivergenceOperator` | v0.5.0 |
+| `FiniteElement` | FEM P1/P2 | TBD | v2.0.0 |
+ 
+### `DiscretizedModel<Op>` — wiring a scheme into `PhysicalModel`
+ 
+`DiscretizedModel<Op>` wraps a `FluxDivergenceOperator` scheme (FV, WENO) as an ordinary `PhysicalModel`, returning only the `-∇·F(u, ∇u)` contribution — the spatial counterpart to `CompositeModel`'s temporal composition (DD-037). `Op` is bound to `FluxDivergenceOperator`, not `DiscreteOperator` (DD-038, amendment 2): an FD scheme cannot be plugged in here — that is a compile error, not a silent runtime bug. When a real source term exists, it composes through the already-delivered `CompositeModel`, no new trait needed:
+ 
+```rust
+let full_model = CompositeModel::new(vec![
+    Box::new(DiscretizedModel::new(scheme, mesh, "advection")),
+    Box::new(my_source_model), // ordinary PhysicalModel, S(u, x, t)
+], "advection_reaction")?;
+```
+ 
+### `FluxBoundary` — stencil closure at domain edges
+ 
+Independently of any trait design, a numerical scheme on a finite `n`-node mesh runs into a second, equally concrete problem at its edges: a wide stencil (`WENO`) or a cell-centred reconstruction (`FV`) needs neighbouring points that simply do not exist past the first or last node, unless the domain wraps around. Every scheme with a stencil wider than one point faces this — it has nothing to do with `DiscreteOperator` vs. `FluxDivergenceOperator`. `FluxBoundary` (`#[non_exhaustive]` — an extension point, not a closed set) makes the choice of how to close the stencil an explicit constructor parameter rather than picking one silently:
+ 
+| Variant | Behaviour | Trade-off |
+|---|---|---|
+| `Periodic` | Domain wraps around | Exact conservation (telescoping sum) — the only variant needed for early validation cases |
+| `Truncation` | One-sided fallback at boundary cells | Breaks FV's exact conservation property (DD-042) |
+| `GhostCell` | Delegates to `BoundaryCondition::ghost_value` (method of images, DD-042 amendment 1) | Exact, but requires the referenced BC to implement `ghost_value` |
+ 
+`check_cfl` (shared by `fv`/`weno`) enforces the explicit advective stability condition `|v|·dt/dx ≤ 1` common to both families.
  
 ---
  
@@ -254,6 +354,8 @@ sequenceDiagram
     end
 ```
  
+`compute_physics()` is called uniformly regardless of which spatial family produced it: an FD-based model reads pre-computed gradients from `ctx` (populated by a `DiscreteOperator`-backed calculator, invisible at this call site), while an FV/WENO-based model *is* a `DiscretizedModel<Op>` computing `∇·F` directly inside `compute_physics()` itself. The solver never distinguishes the two.
+ 
 ---
  
 ## Mesh — INV-1 and module hierarchy
@@ -296,9 +398,11 @@ Covariant transformation semantics (`D'_ij = J_ik · D_kl · J_jl^T`) belong to 
 | INV | Guarantee | Active from |
 |---|---|---|
 | INV-1 | No `dx`/`nx` in the public API | v0.1.0 |
-| INV-2 | Integrators decoupled from the spatial scheme | v0.5.0 |
+| INV-2 | Integrators decoupled from the spatial scheme — see [Spatial discretization operators](#spatial-discretization-operators--inv-2) | v0.5.0 |
 | INV-3 | Cross-domain coupling only via `CouplingOperator` | v0.3.0 |
 | INV-4 | All public traits are object-safe | v2.0.0 |
+ 
+A separate five-invariant family, INV-GPU-1 to INV-GPU-5 (DD-026), governs GPU-readiness of numerical data types (contiguous memory, explicit dimensions, no trait objects, documented layout, `GPU-READY` annotation) — distinct from the INV-1–4 table above, not merged into it.
  
 ---
  
@@ -313,13 +417,13 @@ See [GitHub issues — type: decision](https://github.com/biface/oxiflow/issues?
  
 [🇬🇧 English](#English) | 🇫🇷 Français
  
-> **Note de versionnement :** ce document décrit l'architecture telle que révisée en **v0.4.0** d'oxiflow. La stabilité des API publiques n'est garantie qu'à partir de **v1.0.0** (SemVer strict, vérifié via `cargo-semver-checks` dans le pipeline de release) — les noms, signatures et structures décrits ici peuvent encore évoluer.
+> **Note de versionnement :** ce document décrit l'architecture telle qu'elle est en **v0.8.0** d'oxiflow. La stabilité des API publiques n'est garantie qu'à partir de **v1.0.0** (SemVer strict, vérifié via `cargo-semver-checks` dans le pipeline de release) — les noms, signatures et structures décrits ici peuvent encore évoluer.
  
 ---
  
 ## Séparation : Quoi et comment…
  
-Le modèle de développement d'oxiflow et son architecture impose une séparation stricte en trois pôles :
+Le modèle de développement d'oxiflow et son architecture imposent une séparation stricte en trois pôles. Cette séparation répond à une exigence unique, pas à une préférence abstraite : **un modèle physique doit être strictement indépendant de la méthode numérique qui le résout.** Le même `PhysicalModel` — chromatographie, transfert thermique, quel que soit le domaine — doit pouvoir tourner sans modification sous `ForwardEulerSolver`, `BackwardEulerSolver`, `RK4Solver`, ou tout futur intégrateur, sans que ni l'un ni l'autre ne connaisse son partenaire. C'est cette exigence unique qui impose l'éclatement de l'architecture en trois composants fondamentaux (l'un calcule la physique, l'un la résout numériquement, l'un fournit le contexte) et deux éléments de liaison (l'un déclare *quel* problème est résolu, l'autre déclare *comment* il est résolu), plutôt qu'un unique type monolithique : fusionner modèle et solveur interdirait silencieusement de jamais changer de méthode de résolution pour une même physique.
  
 ```mermaid
 graph TD
@@ -374,7 +478,7 @@ graph TD
 ### Les trois composants fondamentaux
  
 **`PhysicalModel`** — Le cœur du calcul.
-Il déclare les variables dont il a besoin (trait `RequiresContext`) et calcule la dérivée temporelle $∂u/∂t$ à chaque pas de temps via `compute_physics()`. C'est l'implémentation concrète d'un domaine physique (chromatographie, transfert thermique, etc.).
+Il déclare les variables dont il a besoin (trait `RequiresContext`) et calcule la dérivée temporelle $∂u/∂t$ à chaque pas de temps via `compute_physics()`. Deux formes concrètes existent : une implémentation directe d'un domaine physique (chromatographie, transfert thermique, etc.), ou `DiscretizedModel<Op>` — un adaptateur qui rebranche un schéma spatial (FV, WENO) dans `compute_physics()` sans le modifier (voir [Opérateurs de discrétisation spatiale](#opérateurs-de-discrétisation-spatiale--inv-2) ci-dessous).
  
 **`ContextCalculator`** — Le fournisseur de contexte.
 Il produit une `ContextValue` (scalaire, vecteur, champ nodal…) à partir de l'état courant de la simulation. Les calculateurs sont chaînés par le solveur dans un ordre d'exécution déterminé : chaque calculateur peut dépendre du résultat d'un autre. Voir [Ordonnancement de la chaîne de calculateurs](#ordonnancement-de-la-chaîne-de-calculateurs) ci-dessous.
@@ -470,7 +574,7 @@ scenario.with_coupling(op)
 ```rust
 pub struct SolverConfiguration {
     pub time:        TimeConfiguration,               // jusqu'où et à quel pas
-    pub integrator:  IntegratorKind,                  // Euler, RK4, DoPri45 (v0.4.0)…
+    pub integrator:  IntegratorKind,                  // Euler, RK4, DoPri45, BackwardEuler…
     pub calculators: Vec<Box<dyn ContextCalculator>>, // contextes fournis
 }
  
@@ -481,7 +585,107 @@ pub struct TimeConfiguration {
 }
 ```
  
-**Intégration sans `dx`/`nx` exposés.** Les détails de discrétisation spatiale (pas de grille, nombre de nœuds) restent à l'intérieur des `ContextCalculator` et du `Mesh`. Aucune API publique de `SolverConfiguration` n'expose ces grandeurs <sup>[[INV-1]](#invariants-fem)</sup>.
+**Intégration sans `dx`/`nx` exposés.** Les détails de discrétisation spatiale (pas de grille, nombre de nœuds) restent à l'intérieur des `ContextCalculator`, du `Mesh`, et des opérateurs spatiaux (voir [ci-dessous](#opérateurs-de-discrétisation-spatiale--inv-2)). Aucune API publique de `SolverConfiguration` n'expose ces grandeurs <sup>[[INV-1]](#invariants-fem)</sup>.
+ 
+### Deux façons de désigner l'intégrateur : étiquette vs. construction
+ 
+`IntegratorKind` (ci-dessus) est une étiquette purement descriptive attachée à un `Solver` déjà construit — elle identifie la méthode en cours d'exécution, rien de plus. Construire le solveur lui-même, avec tous les réglages côté HOW qu'une méthode donnée expose, passe par un second type frère : `IntegratorSpec`. `TryFrom<IntegratorSpec> for Box<dyn Solver>` est l'unique pont entre les deux — une spec est consommée une seule fois, à la construction, en un solveur concret qui porte ensuite sa propre étiquette `IntegratorKind`.
+ 
+```rust
+pub enum IntegratorSpec {
+    BackwardEuler { newton: NewtonSpec, sparse: Option<SparseSpec> },
+    CrankNicolson { newton: NewtonSpec, sparse: Option<SparseSpec> },
+    BDF2          { newton: NewtonSpec }, // pas de champs creux — voir ci-dessous
+    // Euler, RK4, DoPri45, Imex : IntegratorKind suffit, aucune variante spec nécessaire
+}
+```
+ 
+`IntegratorSpec` existe précisément parce qu'elle est sérialisable (`serde`) — la configuration numérique d'un scénario peut être décrite dans un fichier de config et désérialisée directement en un solveur en cours d'exécution, plutôt qu'assemblée à la main via des appels de builder. Seuls les intégrateurs implicites en ont besoin : `Euler`/`RK4`/`DoPri45`/`Imex` n'ont rien à configurer au-delà d'`IntegratorKind`.
+ 
+### Dense ou creux : un choix purement HOW
+ 
+Chaque intégrateur implicite (`BackwardEuler`, `CrankNicolson`, `BDF2`) résout un système linéaire à chaque pas de Newton. Deux familles de solveurs coexistent derrière la même interface — `SparseLinearSolver`, trait frère du chemin dense, pas un sous-trait, suivant la même discipline de non-héritage que `FluxDivergenceOperator`/`DiscreteOperator` plus bas. La sélection est explicite, jamais déduite de la taille du problème :
+ 
+```rust
+solver.with_sparse_solver(FaerSparseSolver::default())
+      .with_jacobian_bandwidth(scheme.stencil_radius()) // le HOW lit une propriété HOW
+```
+ 
+`jacobian_bandwidth` est affirmé par l'appelant, jamais relu depuis un `PhysicalModel` — la largeur de bande est une propriété du schéma numérique utilisé (`stencil_radius()`, voir [ci-dessous](#opérateurs-de-discrétisation-spatiale--inv-2)), pas de la physique elle-même. **Écart connu :** `BDF2Solver` n'a pas encore de builders creux — `IntegratorSpec::BDF2` ne porte délibérément aucun champ `sparse` tant que cette parité n'est pas livrée.
+ 
+### Newton itéré pour les intégrateurs implicites
+ 
+`BackwardEuler`, `CrankNicolson` et `BDF2` résolvent tous les trois leur pas implicite via une unique boucle de convergence générique et partagée (`NewtonConvergence`, `JacobianStrategy`), configurée de façon identique pour les trois :
+ 
+```rust
+solver.with_newton_convergence(NewtonConvergence::CombinedOr { tol_abs: 1e-8, tol_rel: 1e-6 })
+      .with_jacobian_strategy(JacobianStrategy::ModifiedWithStagnationCheck)
+      .with_max_newton_iterations(20)
+```
+ 
+Le dispatch dense/creux ci-dessus reste entièrement agnostique à cette boucle — un pas de Newton appelle la résolution linéaire configurée, sans savoir laquelle il a obtenue.
+ 
+### Dispatch GPU — la même discipline HOW, jusqu'au matériel
+ 
+`src/solver/gpu/`, derrière la feature `gpu`, prolonge cette même posture d'un cran : quel *matériel* exécute l'algèbre linéaire se résout entièrement côté HOW, sans jamais toucher `PhysicalModel`/`Domain`/`Scenario`. Sélection de backend (`wgpu`, restreint à Vulkan/Metal/DX12 — aucune cible navigateur/mobile), dispatch (toujours actif dès la feature compilée — le flag lui-même est l'opt-in, contrairement au `parallel_threshold` configurable au runtime), et acquisition d'adaptateur (automatique, bloquante, `OxiflowError::GpuUnavailable` explicite en cas d'échec plutôt qu'un repli CPU silencieux) sont tous figés à la frontière de configuration du solveur — symétriquement à `jacobian_bandwidth`/`sparse_threshold` ci-dessus.
+ 
+---
+ 
+<a name="opérateurs-de-discrétisation-spatiale--inv-2"></a>
+## Opérateurs de discrétisation spatiale — INV-2
+ 
+Un champ discrétisé ne porte jamais que des valeurs ponctuelles — échantillons nodaux ou moyennes de cellule. Calculer ce dont la physique a réellement besoin à partir de là — un gradient `∂u/∂x`, un laplacien `∂²u/∂x²`, ou le terme complet de divergence de flux `∇·F(u, ∇u)` de la forme canonique — exige un schéma d'approximation numérique ; aucune de ces grandeurs n'existe directement dans les données discrètes. C'est un problème de méthodes numériques en soi, antérieur à tout choix architectural : il existerait même dans un script monofichier sans le moindre trait.
+ 
+Ce que l'architecture décide, en revanche, c'est comment organiser le code qui résout ce problème numérique — et c'est là que deux besoins réellement distincts apparaissent, pas un seul. Certaines grandeurs (`∂u/∂x`, `∂²u/∂x²`) sont une fonction pure du champ et du maillage : aucun paramètre physique n'entre jamais dans leur calcul, seul `dx` compte. D'autres — le terme complet `∇·F(u, ∇u)` — ont besoin de paramètres physiques (une vitesse d'advection, un coefficient de diffusion) potentiellement variables en espace ou en temps, c'est-à-dire de contexte. Reconnaître qu'il s'agit de deux problèmes distincts, plutôt que d'un trait unique générique forcé de couvrir les deux, c'est exactement ce que formalise INV-2 : la discrétisation spatiale est découplée du reste du moteur via deux traits **frères**, et un schéma n'est jamais appelé directement par un consommateur :
+ 
+```mermaid
+graph TD
+    DO["DiscreteOperator\n∂u/∂x, ∂²u/∂x² bruts\naucun contexte requis"]
+    FDO["FluxDivergenceOperator\n∇·F(u, ∇u) complet\nbesoin de paramètres physiques"]
+    CC["ContextCalculator\n(ex. FDGradientCalculator)"]
+    DM["DiscretizedModel&lt;Op&gt;"]
+ 
+    DO -->|"consommé de façon transparente\n(DD-012)"| CC
+    FDO -->|"branché directement\n(DD-038/039)"| DM
+```
+ 
+**`DiscreteOperator`** — grandeurs différentielles brutes (`∂u/∂x`, `∂²u/∂x²`) qui n'ont besoin ni de paramètres physiques ni d'accès au contexte ; `dx` provient uniquement du maillage. Consommé de façon transparente par `ContextCalculator` (ex. `FDGradientCalculator`) — un modèle déclare une variable de contexte requise sans jamais savoir quel schéma l'a produite (DD-012).
+ 
+**`FluxDivergenceOperator`** — le terme complet `∇·F(u, ∇u)`, qui nécessite lui des paramètres physiques (vitesse d'advection, coefficient de diffusion) potentiellement variables en espace/temps. Porte `ctx: &ComputeContext` et `RequiresContext` directement sur `apply()`. Consommé par `DiscretizedModel<Op>` (DD-038, DD-039).
+ 
+**Critère de sélection pour un nouveau schéma :** a-t-il besoin d'un accès au contexte physique à chaque appel, ou se réduit-il à une différentiation locale à partir des seules données du maillage ? Le premier cas implémente `FluxDivergenceOperator` ; le second `DiscreteOperator`. Les deux sont frères, pas dans une relation de sous-trait — leurs signatures `apply()` divergent (avec/sans `ctx`), l'héritage n'aurait pas pu réutiliser proprement la méthode parente, et imposer `ctx` à chaque schéma FD (qui n'en a jamais besoin) a été rejeté (DD-012, amendement 2).
+ 
+| Type | Schéma | Trait | Jalon |
+|---|---|---|---|
+| `fd::UpwindGradient`, `fd::CenteredGradient`, `fd::CenteredLaplacian` | FD | `DiscreteOperator` | v0.5.0 |
+| `fv::FVCenteredFlux`, `fv::FVUpwindFlux` | FV | `FluxDivergenceOperator` | v0.5.0 |
+| `weno::WENO3`, `weno::WENO5` | WENO | `FluxDivergenceOperator` | v0.5.0 |
+| `limiters::LimitedFlux` (`MinMod`/`VanLeer`/`Superbee`) | MUSCL | `FluxDivergenceOperator` | v0.5.0 |
+| `adaptive::AdaptiveFlux` (mélange WENO3/limiteur, piloté par Péclet) | — | `FluxDivergenceOperator` | v0.5.0 |
+| `FiniteElement` | FEM P1/P2 | à définir | v2.0.0 |
+ 
+### `DiscretizedModel<Op>` — brancher un schéma dans `PhysicalModel`
+ 
+`DiscretizedModel<Op>` enveloppe un schéma `FluxDivergenceOperator` (FV, WENO) en un `PhysicalModel` ordinaire, ne retournant que la contribution `-∇·F(u, ∇u)` — le pendant spatial de la composition temporelle de `CompositeModel` (DD-037). `Op` est borné à `FluxDivergenceOperator`, pas à `DiscreteOperator` (DD-038, amendement 2) : un schéma FD ne peut pas s'y brancher — c'est une erreur de compilation, pas un bug silencieux au runtime. Quand un vrai terme source existe, il se compose via `CompositeModel`, déjà livré, sans nouveau trait :
+ 
+```rust
+let full_model = CompositeModel::new(vec![
+    Box::new(DiscretizedModel::new(scheme, mesh, "advection")),
+    Box::new(my_source_model), // PhysicalModel ordinaire, S(u, x, t)
+], "advection_reaction")?;
+```
+ 
+### `FluxBoundary` — fermeture du gabarit de calcul aux bords du domaine
+ 
+Indépendamment de tout choix de trait, un schéma numérique sur un maillage fini à `n` nœuds se heurte à un second problème, tout aussi concret, à ses bords : un gabarit large (`WENO`) ou une reconstruction centrée-cellule (`FV`) a besoin de points voisins qui n'existent tout simplement plus au-delà du premier ou du dernier nœud, à moins que le domaine ne boucle sur lui-même. Tout schéma dont le gabarit dépasse un seul point rencontre ce problème — il n'a rien à voir avec le choix entre `DiscreteOperator` et `FluxDivergenceOperator`. `FluxBoundary` (`#[non_exhaustive]` — un point d'extension, pas un ensemble fermé) fait de la façon de refermer le gabarit un paramètre explicite du constructeur plutôt que d'en imposer une silencieusement :
+ 
+| Variante | Comportement | Compromis |
+|---|---|---|
+| `Periodic` | Le domaine boucle sur lui-même | Conservation exacte (somme télescopique) — la seule variante nécessaire pour les premiers cas de validation |
+| `Truncation` | Repli asymétrique (one-sided) aux cellules de bord | Rompt la propriété de conservation exacte de FV (DD-042) |
+| `GhostCell` | Délègue à `BoundaryCondition::ghost_value` (méthode des images, DD-042 amendement 1) | Exacte, mais exige que la BC référencée implémente `ghost_value` |
+ 
+`check_cfl` (partagé par `fv`/`weno`) impose la condition de stabilité advective explicite `|v|·dt/dx ≤ 1` commune aux deux familles.
  
 ---
  
@@ -564,6 +768,8 @@ sequenceDiagram
     end
 ```
  
+`compute_physics()` est appelée de façon uniforme, quelle que soit la famille spatiale qui l'a produite : un modèle basé FD lit des gradients pré-calculés depuis `ctx` (alimentés par un calculateur adossé à un `DiscreteOperator`, invisible à ce point d'appel), tandis qu'un modèle basé FV/WENO *est* un `DiscretizedModel<Op>` qui calcule `∇·F` directement à l'intérieur de `compute_physics()`. Le solveur ne distingue jamais les deux.
+ 
 ---
  
 ## Maillage — INV-1 et hiérarchie de modules
@@ -604,9 +810,11 @@ La sémantique de transformation covariante (`D'_ij = J_ik · D_kl · J_jl^T`) a
 | INV | Garantie | Actif depuis |
 |---|---|---|
 | INV-1 | Pas de `dx`/`nx` dans l'API publique | v0.1.0 |
-| INV-2 | Intégrateurs découplés du schéma spatial | v0.5.0 |
+| INV-2 | Intégrateurs découplés du schéma spatial — voir [Opérateurs de discrétisation spatiale](#opérateurs-de-discrétisation-spatiale--inv-2) | v0.5.0 |
 | INV-3 | Couplage inter-domaines uniquement via `CouplingOperator` | v0.3.0 |
 | INV-4 | Tous les traits publics sont object-safe | v2.0.0 |
+ 
+Une famille distincte de cinq invariants, INV-GPU-1 à INV-GPU-5 (DD-026), régit la compatibilité GPU des types de données numériques (mémoire contiguë, dimensions explicites, absence de trait objects, layout documenté, annotation `GPU-READY`) — distincte du tableau INV-1–4 ci-dessus, non fusionnée avec lui.
  
 ---
  
