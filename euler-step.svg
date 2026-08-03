@@ -1,0 +1,33 @@
+<svg viewBox="0 0 480 320" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">
+  <rect x="0" y="0" width="480" height="320" fill="#ffffff"/>
+
+  <!-- axes -->
+  <line x1="40" y1="270" x2="440" y2="270" stroke="#333333" stroke-width="1.5"/>
+  <line x1="40" y1="270" x2="40" y2="30" stroke="#333333" stroke-width="1.5"/>
+  <text x="445" y="275" font-size="14" fill="#333333">t</text>
+  <text x="18" y="35" font-size="14" fill="#333333">u</text>
+
+  <!-- true solution curve -->
+  <path d="M 90 220 C 150 150, 230 80, 340 60" fill="none" stroke="#1f6f8b" stroke-width="2.5"/>
+  <text x="330" y="48" font-size="13" fill="#1f6f8b">true u(t)</text>
+
+  <!-- Euler tangent step from (t_n, u_n) -->
+  <circle cx="90" cy="220" r="4.5" fill="#333333"/>
+  <text x="78" y="242" font-size="14" fill="#333333">u&#8319;</text>
+  <line x1="90" y1="220" x2="90" y2="270" stroke="#999999" stroke-dasharray="3,3"/>
+  <text x="78" y="288" font-size="14" fill="#333333">t&#8319;</text>
+
+  <line x1="90" y1="220" x2="250" y2="140" stroke="#e07b00" stroke-width="2.2"/>
+  <circle cx="250" cy="140" r="4.5" fill="#e07b00"/>
+  <text x="255" y="135" font-size="14" fill="#e07b00">u&#8319;&#8314;&#185;</text>
+  <line x1="250" y1="140" x2="250" y2="270" stroke="#999999" stroke-dasharray="3,3"/>
+  <text x="238" y="288" font-size="14" fill="#333333">t&#8319;&#8314;&#916;t</text>
+
+  <!-- error gap -->
+  <line x1="250" y1="140" x2="250" y2="103" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="2,2"/>
+  <text x="256" y="115" font-size="12" fill="#c0392b">local error, O(&#916;t&#178;)</text>
+
+  <!-- legend -->
+  <line x1="300" y1="230" x2="325" y2="230" stroke="#e07b00" stroke-width="2.2"/>
+  <text x="332" y="234" font-size="12.5" fill="#333333">Euler step: slope f(u&#8319;)</text>
+</svg>
