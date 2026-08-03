@@ -1,0 +1,51 @@
+<svg viewBox="0 0 560 300" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">
+  <rect x="0" y="0" width="560" height="300" fill="#ffffff"/>
+
+  <!-- Dense matrix grid: 8x8, all cells filled -->
+  <text x="40" y="30" font-size="16" fill="#333333">Dense (n&#215;n)</text>
+  <g transform="translate(40,45)">
+    <rect x="0" y="0" width="176" height="176" fill="none" stroke="#333333" stroke-width="1.5"/>
+    <!-- 8x8 grid, cell = 22px -->
+    <g fill="#1f6f8b">
+      <!-- generate all 64 cells filled to represent a fully dense matrix -->
+      <rect x="0" y="0" width="22" height="22"/><rect x="22" y="0" width="22" height="22"/><rect x="44" y="0" width="22" height="22"/><rect x="66" y="0" width="22" height="22"/><rect x="88" y="0" width="22" height="22"/><rect x="110" y="0" width="22" height="22"/><rect x="132" y="0" width="22" height="22"/><rect x="154" y="0" width="22" height="22"/>
+      <rect x="0" y="22" width="22" height="22"/><rect x="22" y="22" width="22" height="22"/><rect x="44" y="22" width="22" height="22"/><rect x="66" y="22" width="22" height="22"/><rect x="88" y="22" width="22" height="22"/><rect x="110" y="22" width="22" height="22"/><rect x="132" y="22" width="22" height="22"/><rect x="154" y="22" width="22" height="22"/>
+      <rect x="0" y="44" width="22" height="22"/><rect x="22" y="44" width="22" height="22"/><rect x="44" y="44" width="22" height="22"/><rect x="66" y="44" width="22" height="22"/><rect x="88" y="44" width="22" height="22"/><rect x="110" y="44" width="22" height="22"/><rect x="132" y="44" width="22" height="22"/><rect x="154" y="44" width="22" height="22"/>
+      <rect x="0" y="66" width="22" height="22"/><rect x="22" y="66" width="22" height="22"/><rect x="44" y="66" width="22" height="22"/><rect x="66" y="66" width="22" height="22"/><rect x="88" y="66" width="22" height="22"/><rect x="110" y="66" width="22" height="22"/><rect x="132" y="66" width="22" height="22"/><rect x="154" y="66" width="22" height="22"/>
+      <rect x="0" y="88" width="22" height="22"/><rect x="22" y="88" width="22" height="22"/><rect x="44" y="88" width="22" height="22"/><rect x="66" y="88" width="22" height="22"/><rect x="88" y="88" width="22" height="22"/><rect x="110" y="88" width="22" height="22"/><rect x="132" y="88" width="22" height="22"/><rect x="154" y="88" width="22" height="22"/>
+      <rect x="0" y="110" width="22" height="22"/><rect x="22" y="110" width="22" height="22"/><rect x="44" y="110" width="22" height="22"/><rect x="66" y="110" width="22" height="22"/><rect x="88" y="110" width="22" height="22"/><rect x="110" y="110" width="22" height="22"/><rect x="132" y="110" width="22" height="22"/><rect x="154" y="110" width="22" height="22"/>
+      <rect x="0" y="132" width="22" height="22"/><rect x="22" y="132" width="22" height="22"/><rect x="44" y="132" width="22" height="22"/><rect x="66" y="132" width="22" height="22"/><rect x="88" y="132" width="22" height="22"/><rect x="110" y="132" width="22" height="22"/><rect x="132" y="132" width="22" height="22"/><rect x="154" y="132" width="22" height="22"/>
+      <rect x="0" y="154" width="22" height="22"/><rect x="22" y="154" width="22" height="22"/><rect x="44" y="154" width="22" height="22"/><rect x="66" y="154" width="22" height="22"/><rect x="88" y="154" width="22" height="22"/><rect x="110" y="154" width="22" height="22"/><rect x="132" y="154" width="22" height="22"/><rect x="154" y="154" width="22" height="22"/>
+    </g>
+    <!-- grid lines -->
+    <g stroke="#dddddd" stroke-width="0.6">
+      <line x1="22" y1="0" x2="22" y2="176"/><line x1="44" y1="0" x2="44" y2="176"/><line x1="66" y1="0" x2="66" y2="176"/><line x1="88" y1="0" x2="88" y2="176"/><line x1="110" y1="0" x2="110" y2="176"/><line x1="132" y1="0" x2="132" y2="176"/><line x1="154" y1="0" x2="154" y2="176"/>
+      <line x1="0" y1="22" x2="176" y2="22"/><line x1="0" y1="44" x2="176" y2="44"/><line x1="0" y1="66" x2="176" y2="66"/><line x1="0" y1="88" x2="176" y2="88"/><line x1="0" y1="110" x2="176" y2="110"/><line x1="0" y1="132" x2="176" y2="132"/><line x1="0" y1="154" x2="176" y2="154"/>
+    </g>
+  </g>
+  <text x="55" y="245" font-size="13" fill="#333333">O(n) FD columns, O(n&#179;) LU</text>
+
+  <!-- Banded matrix grid: 8x8, band width k=1 -->
+  <text x="344" y="30" font-size="16" fill="#333333">Banded (bandwidth k)</text>
+  <g transform="translate(344,45)">
+    <rect x="0" y="0" width="176" height="176" fill="none" stroke="#333333" stroke-width="1.5"/>
+    <g fill="#e07b00">
+      <!-- tridiagonal band only (k=1): diagonal + one above/below -->
+      <rect x="0" y="0" width="22" height="22"/><rect x="22" y="0" width="22" height="22"/>
+      <rect x="0" y="22" width="22" height="22"/><rect x="22" y="22" width="22" height="22"/><rect x="44" y="22" width="22" height="22"/>
+      <rect x="22" y="44" width="22" height="22"/><rect x="44" y="44" width="22" height="22"/><rect x="66" y="44" width="22" height="22"/>
+      <rect x="44" y="66" width="22" height="22"/><rect x="66" y="66" width="22" height="22"/><rect x="88" y="66" width="22" height="22"/>
+      <rect x="66" y="88" width="22" height="22"/><rect x="88" y="88" width="22" height="22"/><rect x="110" y="88" width="22" height="22"/>
+      <rect x="88" y="110" width="22" height="22"/><rect x="110" y="110" width="22" height="22"/><rect x="132" y="110" width="22" height="22"/>
+      <rect x="110" y="132" width="22" height="22"/><rect x="132" y="132" width="22" height="22"/><rect x="154" y="132" width="22" height="22"/>
+      <rect x="132" y="154" width="22" height="22"/><rect x="154" y="154" width="22" height="22"/>
+    </g>
+    <g stroke="#dddddd" stroke-width="0.6">
+      <line x1="22" y1="0" x2="22" y2="176"/><line x1="44" y1="0" x2="44" y2="176"/><line x1="66" y1="0" x2="66" y2="176"/><line x1="88" y1="0" x2="88" y2="176"/><line x1="110" y1="0" x2="110" y2="176"/><line x1="132" y1="0" x2="132" y2="176"/><line x1="154" y1="0" x2="154" y2="176"/>
+      <line x1="0" y1="22" x2="176" y2="22"/><line x1="0" y1="44" x2="176" y2="44"/><line x1="0" y1="66" x2="176" y2="66"/><line x1="0" y1="88" x2="176" y2="88"/><line x1="0" y1="110" x2="176" y2="110"/><line x1="0" y1="132" x2="176" y2="132"/><line x1="0" y1="154" x2="176" y2="154"/>
+    </g>
+  </g>
+  <text x="358" y="245" font-size="13" fill="#333333">O(2k+1) FD colors, banded LU</text>
+
+  <text x="40" y="280" font-size="12.5" fill="#666666">Same finite-difference Jacobian, two assembly/solve paths — LinearSolver (dense) vs SparseLinearSolver (faer)</text>
+</svg>
