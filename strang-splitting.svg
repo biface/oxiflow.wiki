@@ -1,0 +1,29 @@
+<svg viewBox="0 0 520 260" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">
+  <rect x="0" y="0" width="520" height="260" fill="#ffffff"/>
+
+  <!-- time axis -->
+  <line x1="40" y1="190" x2="480" y2="190" stroke="#333333" stroke-width="1.5"/>
+  <text x="485" y="195" font-size="14" fill="#333333">t</text>
+
+  <!-- markers -->
+  <circle cx="60" cy="190" r="4.5" fill="#333333"/>
+  <text x="48" y="212" font-size="13" fill="#333333">t</text>
+  <circle cx="260" cy="190" r="4.5" fill="#333333"/>
+  <text x="235" y="212" font-size="13" fill="#333333">t+&#916;t/2</text>
+  <circle cx="460" cy="190" r="4.5" fill="#333333"/>
+  <text x="440" y="212" font-size="13" fill="#333333">t+&#916;t</text>
+
+  <!-- Phase 1: explicit half-step, forward -->
+  <path d="M 60 175 Q 160 145 260 175" fill="none" stroke="#e07b00" stroke-width="2.5"/>
+  <text x="90" y="135" font-size="13" fill="#e07b00">&#934;&#8321; (explicit), half-step</text>
+
+  <!-- Phase 2: implicit full step, over the whole interval -->
+  <path d="M 60 130 Q 260 60 460 130" fill="none" stroke="#1f6f8b" stroke-width="2.5" stroke-dasharray="6,3"/>
+  <text x="200" y="55" font-size="13" fill="#1f6f8b">&#934;&#8322; (implicit), full step &#916;t</text>
+
+  <!-- Phase 3: explicit half-step, return -->
+  <path d="M 260 175 Q 360 145 460 175" fill="none" stroke="#e07b00" stroke-width="2.5"/>
+  <text x="330" y="135" font-size="13" fill="#e07b00">&#934;&#8321; (explicit), half-step</text>
+
+  <text x="120" y="235" font-size="13" fill="#333333">Palindromic: &#934;&#8321;(&#916;t/2) &#8728; &#934;&#8322;(&#916;t) &#8728; &#934;&#8321;(&#916;t/2) &#8212; order 2</text>
+</svg>
