@@ -9,14 +9,14 @@
 
 Every problem solved by oxiflow is expressed as a balance between how a field changes in time and what happens to it in space:
 
-$$\gamma\,\frac{\partial u}{\partial t} + \delta\,\frac{\partial^2 u}{\partial t^2} = f(u, \mathbf{x}, t), \qquad f(u, \mathbf{x}, t) = S(u, \mathbf{x}, t) - \nabla \cdot F(u, \nabla u)$$
+$$\gamma\ \frac{\partial u}{\partial t} + \delta\ \frac{\partial^2 u}{\partial t^2} = f(u, \mathbf{x}, t), \qquad f(u, \mathbf{x}, t) = S(u, \mathbf{x}, t) - \nabla \cdot F(u, \nabla u)$$
 
 where:
 - $u(\mathbf{x}, t)$ — primary field (concentration, temperature, velocity…), $\mathbf{x}$ scalar in 1D, vector in $n$-D
 - $F$ — flux tensor (advective, diffusive, dispersive)
 - $S$ — source or reaction term
 - $f(u, \mathbf{x}, t)$ — everything on the right-hand side, collapsed into one term: source *minus* flux divergence, never their sum
-- $\gamma, \delta$ — plain coefficients selecting the time order (distinct from any domain-specific $\alpha$/$\beta$ used below, e.g. thermal diffusivity or a stiffness modulus): $\delta = 0$ for the first-order case every domain below reduces to; $\delta \ne 0$ for a genuinely second-order-in-time phenomenon (e.g. acoustic or elastic waves, [structural dynamics](#structural-dynamics--second-order-systems) below)
+- $\gamma, \delta$ — plain coefficients selecting the time order (distinct from any domain-specific $\alpha$, $\beta$ used below, e.g. thermal diffusivity or a stiffness modulus): $\delta = 0$ for the first-order case every domain below reduces to; $\delta \ne 0$ for a genuinely second-order-in-time phenomenon (e.g. acoustic or elastic waves, [structural dynamics](#structural-dynamics--second-order-systems) below)
 
 ### What oxiflow actually integrates
 
@@ -92,7 +92,7 @@ $$f(u,\mathbf{x},t) = -F_{\text{ads}}(c) - \frac{\partial}{\partial z}\left(vc -
 | $u(z,t) = c(z, t)$ | primary field | `ContextValue::ScalarField` |
 | $D_{ax}$ | axial dispersion coefficient | `ContextVariable::External { name: "D_ax" }` |
 | boundary conditions | Danckwerts · Neumann · Robin | `BoundaryCondition` ([v0.2.0](https://github.com/biface/oxiflow/milestone/13)) |
-| $f(u,\mathbf{x},t) = -F_{\text{ads}}(c) - \dfrac{\partial}{\partial z}\!\left(vc - D_{ax}\dfrac{\partial c}{\partial z}\right)$ | right-hand side actually integrated | assembled by `PhysicalModel::compute_physics()` |
+| $f(u,\mathbf{x},t) = -F_{\text{ads}}(c) - \dfrac{\partial}{\partial z}\ \left(vc - D_{ax}\dfrac{\partial c}{\partial z}\right)$ | right-hand side actually integrated | assembled by `PhysicalModel::compute_physics()` |
 
 Péclet number: $\text{Pe} = vL/D_{ax}$. For $\text{Pe} > 50$, simplified Dirichlet boundary conditions are acceptable; otherwise Danckwerts conditions (Robin inlet, Neumann outlet) are required.
 
@@ -135,7 +135,7 @@ $$f(u,\mathbf{x},t) = \frac{Q}{\rho C_p} + \alpha\,\nabla^2 T$$
 
 **Original equations** (coupled system; reaction kinetics relabelled $R_u$/$R_v$ here, since $f$/$g$ would otherwise collide with the canonical $f(u,\mathbf{x},t)$ used throughout this page):
 
-$$\frac{\partial u}{\partial t} = D_u\,\nabla^2 u + R_u(u, v), \qquad \frac{\partial v}{\partial t} = D_v\,\nabla^2 v + R_v(u, v)$$
+$$\frac{\partial u}{\partial t} = D_u\ \nabla^2 u + R_u(u, v), \qquad \frac{\partial v}{\partial t} = D_v\,\nabla^2 v + R_v(u, v)$$
 
 **Transformation.** Each equation is put into canonical form independently; coupling passes through $S$:
 
@@ -149,7 +149,7 @@ $$\frac{\partial \mathbf{u}}{\partial t} = f(\mathbf{u},\mathbf{x},t), \qquad \m
 
 $F_u$/$F_v$ are what each species' diffusion moves through space, on its own; $S_u = R_u$/$S_v = R_v$ are what the local reaction kinetics create or consume, independent of transport — exactly where the two species couple, since $R_u$ depends on $v$ and $R_v$ on $u$. Substituting both components:
 
-$$f(\mathbf{u},\mathbf{x},t) = \begin{bmatrix} R_u(u,v) + D_u\,\nabla^2 u \\ R_v(u,v) + D_v\,\nabla^2 v \end{bmatrix}$$
+$$f(\mathbf{u},\mathbf{x},t) = \begin{bmatrix} R_u(u,v) + D_u\ \nabla^2 u \\ R_v(u,v) + D_v\ \nabla^2 v \end{bmatrix}$$
 
 **Canonical form:**
 
