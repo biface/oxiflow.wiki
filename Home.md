@@ -9,12 +9,7 @@ $$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x},
 
 - [Architecture](Architecture#English)
 - [Physical domains & equations](Physical-equations#English)
-- Numerical integrators & solvers:
-  - [Explicit solvers](Explicit-solvers#English)
-  - [Implicit solvers](Implicit-solvers#English)
-  - [Solving machinery](Solving-machinery#English)
-  - [Temporal integration](Temporal-integration#English)
-  - [Spatial integrators](Spatial-integrators#English)
+- [Numerical integrators & solvers](Numerical-integrators#English) — overview, general reasoning, and links to the 5 detailed pages
 
 # 🇫🇷 Note d'introduction et d'explication sur Oxiflow
 
@@ -28,12 +23,7 @@ $$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x},
 
 - [Architecture](Architecture#French)
 - [Équations et domaines physiques](Physical-equations#French)
-- Intégration et solveurs numériques :
-  - [Solveurs explicites](Explicit-solvers#French)
-  - [Solveurs implicites](Implicit-solvers#French)
-  - [Machinerie de résolution](Solving-machinery#French)
-  - [Intégration temporelle](Temporal-integration#French)
-  - [Intégrateurs spatiaux](Spatial-integrators#French)
+- [Intégration et solveurs numériques](Numerical-integrators#French) — vue d'ensemble, raisonnement général, et liens vers les 5 pages détaillées
  
 ---
  

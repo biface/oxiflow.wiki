@@ -1,0 +1,145 @@
+<svg viewBox="0 0 820 600" xmlns="http://www.w3.org/2000/svg" font-family="Georgia, serif">
+  <rect x="0" y="0" width="820" height="600" fill="#ffffff"/>
+
+  <text x="20" y="28" font-size="15" fill="#333333">How far each integrator reaches across spatial schemes</text>
+  <text x="20" y="46" font-size="11.5" fill="#666666">(a numerical-analysis recommendation, not a code restriction — every combination compiles and runs)</text>
+
+  <!-- z=0 plane: explicit territory -->
+  <polygon points="330,420 555,533 555,253 330,140" fill="#1f6f8b" opacity="0.05"/>
+
+  <!-- ============ axes ============ -->
+  <line x1="330" y1="420" x2="330" y2="55" stroke="#333333" stroke-width="1.8"/>
+  <text x="290" y="45" font-size="13" fill="#333333">temporal</text>
+
+  <line x1="330" y1="420" x2="533.7" y2="537.6" stroke="#333333" stroke-width="1.8"/>
+  <text x="500" y="553" font-size="13" fill="#333333">spatial</text>
+
+  <line x1="330" y1="420" x2="206.2" y2="491.5" stroke="#333333" stroke-width="1.8"/>
+  <text x="60" y="505" font-size="13" fill="#333333">solving machinery</text>
+
+  <!-- temporal axis: only 2 categorical ticks, well separated, not a normed scale -->
+  <circle cx="330" cy="276" r="4" fill="#333333"/>
+  <text x="238" y="280" font-size="12.5" fill="#333333">Explicit</text>
+  <circle cx="330" cy="132" r="4" fill="#333333"/>
+  <text x="238" y="136" font-size="12.5" fill="#333333">Implicit</text>
+  <circle cx="330" cy="204" r="4" fill="#c0392b"/>
+  <text x="180" y="200" font-size="11.5" fill="#c0392b">IMEX (between the two —</text>
+  <text x="180" y="212" font-size="11.5" fill="#c0392b">not a third category)</text>
+
+  <!-- spatial ticks -->
+  <text x="360" y="455" font-size="11" fill="#333333">FD</text>
+  <text x="396" y="476" font-size="11" fill="#333333">FV</text>
+  <text x="432" y="497" font-size="11" fill="#333333">WENO</text>
+  <text x="468" y="518" font-size="11" fill="#333333">Lim.</text>
+  <text x="504" y="539" font-size="11" fill="#333333">Adapt.</text>
+
+  <!-- solving ticks -->
+  <text x="300" y="435" font-size="11" fill="#333333">none</text>
+  <text x="230" y="462" font-size="11" fill="#333333">dense</text>
+  <text x="165" y="490" font-size="11" fill="#333333">sparse</text>
+
+  <!-- ============ bars — individual solvers clustered near their category, not on their own tick ============ -->
+  <!-- A: Euler, z=0, FD..FV -->
+  <line x1="366.4" y1="318.6" x2="402.7" y2="339.6" stroke="#e07b00" stroke-width="4"/>
+  <circle cx="366.4" cy="318.6" r="4.5" fill="#e07b00"/>
+  <circle cx="402.7" cy="339.6" r="4.5" fill="#e07b00"/>
+  <text x="356" y="333" font-size="12" fill="#e07b00">A</text>
+
+  <!-- B: RK4, z=0, FD..Lim -->
+  <line x1="366.4" y1="297" x2="475.5" y2="360" stroke="#e07b00" stroke-width="4"/>
+  <circle cx="366.4" cy="297" r="4.5" fill="#e07b00"/>
+  <circle cx="402.7" cy="318" r="4.5" fill="#e07b00"/>
+  <circle cx="439.1" cy="339" r="4.5" fill="#e07b00"/>
+  <circle cx="475.5" cy="360" r="4.5" fill="#e07b00"/>
+  <text x="356" y="311" font-size="12" fill="#e07b00">B</text>
+
+  <!-- C: DoPri45, z=0, full reach -->
+  <line x1="366.4" y1="275.4" x2="511.9" y2="359.4" stroke="#e07b00" stroke-width="4"/>
+  <circle cx="366.4" cy="275.4" r="4.5" fill="#e07b00"/>
+  <circle cx="402.7" cy="296.4" r="4.5" fill="#e07b00"/>
+  <circle cx="439.1" cy="317.4" r="4.5" fill="#e07b00"/>
+  <circle cx="475.5" cy="338.4" r="4.5" fill="#e07b00"/>
+  <circle cx="511.9" cy="359.4" r="4.5" fill="#e07b00"/>
+  <text x="356" y="289" font-size="12" fill="#e07b00">C</text>
+
+  <!-- D: Backward Euler, z=1 (dense), full reach -->
+  <line x1="318.7" y1="202.1" x2="464.2" y2="286.1" stroke="#1f6f8b" stroke-width="4"/>
+  <circle cx="318.7" cy="202.1" r="4.5" fill="#1f6f8b"/>
+  <circle cx="355.1" cy="223.1" r="4.5" fill="#1f6f8b"/>
+  <circle cx="391.5" cy="244.1" r="4.5" fill="#1f6f8b"/>
+  <circle cx="427.9" cy="265.1" r="4.5" fill="#1f6f8b"/>
+  <circle cx="464.2" cy="286.1" r="4.5" fill="#1f6f8b"/>
+  <text x="308" y="215" font-size="12" fill="#1f6f8b">D</text>
+
+  <!-- D sparse: short connectors parallel to the solving-machinery axis -->
+  <line x1="318.7" y1="202.1" x2="271.1" y2="229.6" stroke="#7d3c98" stroke-width="2" stroke-dasharray="4,3"/>
+  <line x1="391.5" y1="244.1" x2="343.9" y2="271.6" stroke="#7d3c98" stroke-width="2" stroke-dasharray="4,3"/>
+  <line x1="464.2" y1="286.1" x2="416.6" y2="313.6" stroke="#7d3c98" stroke-width="2" stroke-dasharray="4,3"/>
+  <circle cx="271.1" cy="229.6" r="3.5" fill="#7d3c98"/>
+  <circle cx="343.9" cy="271.6" r="3.5" fill="#7d3c98"/>
+  <circle cx="416.6" cy="313.6" r="3.5" fill="#7d3c98"/>
+  <text x="150" y="245" font-size="10.5" fill="#7d3c98">D also reaches into sparse</text>
+  <text x="150" y="257" font-size="10.5" fill="#7d3c98">(same spatial reach, deeper in z)</text>
+
+  <!-- E: Crank-Nicolson, z=1 (dense), full reach -->
+  <line x1="318.7" y1="180.5" x2="464.2" y2="264.5" stroke="#1f6f8b" stroke-width="4"/>
+  <circle cx="318.7" cy="180.5" r="4.5" fill="#1f6f8b"/>
+  <circle cx="355.1" cy="201.5" r="4.5" fill="#1f6f8b"/>
+  <circle cx="391.5" cy="222.5" r="4.5" fill="#1f6f8b"/>
+  <circle cx="427.9" cy="243.5" r="4.5" fill="#1f6f8b"/>
+  <circle cx="464.2" cy="264.5" r="4.5" fill="#1f6f8b"/>
+  <text x="308" y="193" font-size="12" fill="#1f6f8b">E</text>
+
+  <!-- F: BDF2, z=1 (dense) only — no sparse builders, DD-043 gap -->
+  <line x1="318.7" y1="158.9" x2="464.2" y2="242.9" stroke="#1f6f8b" stroke-width="4"/>
+  <circle cx="318.7" cy="158.9" r="4.5" fill="#1f6f8b"/>
+  <circle cx="355.1" cy="179.9" r="4.5" fill="#1f6f8b"/>
+  <circle cx="391.5" cy="200.9" r="4.5" fill="#1f6f8b"/>
+  <circle cx="427.9" cy="221.9" r="4.5" fill="#1f6f8b"/>
+  <circle cx="464.2" cy="242.9" r="4.5" fill="#1f6f8b"/>
+  <text x="308" y="171" font-size="12" fill="#1f6f8b">F</text>
+  <text x="470" y="238" font-size="10" fill="#999999">(no sparse — DD-043 gap)</text>
+
+  <!-- ============ legend, separate panel ============ -->
+  <rect x="600" y="60" width="205" height="420" fill="#fafafa" stroke="#cccccc" stroke-width="1"/>
+  <text x="615" y="85" font-size="13.5" fill="#333333">Legend</text>
+  <line x1="615" y1="95" x2="790" y2="95" stroke="#cccccc" stroke-width="1"/>
+
+  <text x="615" y="113" font-size="10.5" fill="#e07b00">Explicit</text>
+  <circle cx="622" cy="127" r="5" fill="#e07b00"/>
+  <text x="634" y="131" font-size="11.5" fill="#333333">Euler (A)</text>
+  <circle cx="622" cy="146" r="5" fill="#e07b00"/>
+  <text x="634" y="150" font-size="11.5" fill="#333333">RK4 (B)</text>
+  <circle cx="622" cy="165" r="5" fill="#e07b00"/>
+  <text x="634" y="169" font-size="11.5" fill="#333333">DoPri45 (C)</text>
+  <text x="634" y="182" font-size="10" fill="#666666">bar length grows with order —</text>
+  <text x="634" y="193" font-size="10" fill="#666666">stops where spatial order would</text>
+  <text x="634" y="204" font-size="10" fill="#666666">outrun temporal order</text>
+
+  <text x="615" y="225" font-size="10.5" fill="#1f6f8b">Implicit</text>
+  <circle cx="622" cy="239" r="5" fill="#1f6f8b"/>
+  <text x="634" y="243" font-size="11.5" fill="#333333">Backward Euler (D)</text>
+  <circle cx="622" cy="258" r="5" fill="#1f6f8b"/>
+  <text x="634" y="262" font-size="11.5" fill="#333333">Crank-Nicolson (E)</text>
+  <circle cx="622" cy="277" r="5" fill="#1f6f8b"/>
+  <text x="634" y="281" font-size="11.5" fill="#333333">BDF2 (F)</text>
+  <text x="634" y="294" font-size="10" fill="#666666">chosen for stability, not order —</text>
+  <text x="634" y="305" font-size="10" fill="#666666">full reach, no accuracy reason</text>
+  <text x="634" y="316" font-size="10" fill="#666666">to stop early</text>
+
+  <line x1="618" y1="332" x2="640" y2="332" stroke="#7d3c98" stroke-width="2" stroke-dasharray="4,2"/>
+  <text x="648" y="336" font-size="11.2" fill="#333333">sparse dispatch</text>
+  <text x="648" y="349" font-size="10.3" fill="#666666">BE/CN only; BDF2 has none</text>
+  <text x="648" y="360" font-size="10.3" fill="#666666">(along the solving axis,</text>
+  <text x="648" y="371" font-size="10.3" fill="#666666">not a second spatial bar)</text>
+
+  <circle cx="625" cy="390" r="4.5" fill="#c0392b"/>
+  <text x="648" y="394" font-size="11.2" fill="#333333">IMEX — between Explicit</text>
+  <text x="648" y="405" font-size="10.3" fill="#666666">and Implicit, not a 3rd tick</text>
+
+  <line x1="615" y1="416" x2="790" y2="416" stroke="#cccccc" stroke-width="1"/>
+  <text x="615" y="431" font-size="10" fill="#666666">Temporal axis: 2 categories only</text>
+  <text x="615" y="442" font-size="10" fill="#666666">(Explicit/Implicit), not a numeric scale.</text>
+  <text x="615" y="453" font-size="10" fill="#666666">Solvers are grouped near each,</text>
+  <text x="615" y="464" font-size="10" fill="#666666">not individually graduated.</text>
+</svg>
