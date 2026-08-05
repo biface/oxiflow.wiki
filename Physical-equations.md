@@ -216,7 +216,7 @@ $$\frac{\partial \mathbf{U}}{\partial t} = f(\mathbf{U},\mathbf{x},t), \qquad f(
 
 **What the flux tensor $\mathcal{F}(\mathbf{U})$ actually is.** The state $\mathbf{U}$ has 3 components (mass, $x$-momentum, $y$-momentum) over a 2D domain ($x,y$) — so its flux is not a single vector but a $3\times2$ array, one row per conserved quantity, one column per spatial direction:
 
-$$\mathcal{F}(\mathbf{U}) = \begin{pmatrix} hv_x & hv_y \\[4pt] hv_x^2+\tfrac12 gh^2 & hv_xv_y \\[4pt] hv_xv_y & hv_y^2+\tfrac12 gh^2 \end{pmatrix}$$
+$$\mathcal{F}(\mathbf{U}) = \begin{pmatrix} hv_x & hv_y \ \[4pt] hv_x^2+\tfrac12 gh^2 & hv_xv_y \ \[4pt] hv_xv_y & hv_y^2+\tfrac12 gh^2 \end{pmatrix}$$
 
 Row 1 is the mass flux; rows 2–3 are the $x$-/$y$-momentum flux, each carrying an advective term ($hv_xv_y$-type) and the hydrostatic pressure term ($\tfrac12 gh^2$, from the $\tfrac{gh^2}{2}\mathbf{I}$ term in the original equation). $\nabla\cdot\mathcal{F}(\mathbf{U})$ contracts only the spatial index (the columns) — row $i$ becomes $\partial_x\mathcal{F}_{i,x} + \partial_y\mathcal{F}_{i,y}$ — handing back a plain 3-vector, one balance equation per conserved quantity, exactly matching $\partial\mathbf{U}/\partial t$'s own 3 components. Same divergence-reduces-rank-by-one rule as any other domain on this page; the only difference is that the state itself is already vector-valued, so the flux carries one spatial index *on top of* the state's own components, and the divergence removes exactly that one.
 
