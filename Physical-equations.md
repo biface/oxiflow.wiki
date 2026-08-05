@@ -116,7 +116,7 @@ $$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = 
 
 $F$ is the conductive flux — heat moving through space, from hot to cold, per Fourier's law — creating or destroying nothing on its own. $S$ is the volumetric source — Joule heating, reaction, absorbed radiation — added or removed locally, independent of conduction. With $\alpha = \lambda/\rho C_p$ (thermal diffusivity) constant, substituting both collapses the flux divergence into a Laplacian:
 
-$$f(u,\mathbf{x},t) = \frac{Q}{\rho C_p} + \alpha\,\nabla^2 T$$
+$$f(u,\mathbf{x},t) = \frac{Q}{\rho C_p} + \alpha\ \nabla^2 T$$
 
 **Canonical form:**
 
@@ -135,19 +135,19 @@ $$f(u,\mathbf{x},t) = \frac{Q}{\rho C_p} + \alpha\,\nabla^2 T$$
 
 **Original equations** (coupled system; reaction kinetics relabelled $R_u$/$R_v$ here, since $f$/$g$ would otherwise collide with the canonical $f(u,\mathbf{x},t)$ used throughout this page):
 
-$$\frac{\partial u}{\partial t} = D_u\ \nabla^2 u + R_u(u, v), \qquad \frac{\partial v}{\partial t} = D_v\,\nabla^2 v + R_v(u, v)$$
+$$\frac{\partial u}{\partial t} = D_u\ \nabla^2 u + R_u(u, v), \qquad \frac{\partial v}{\partial t} = D_v\ \nabla^2 v + R_v(u, v)$$
 
 **Transformation.** Each equation is put into canonical form independently; coupling passes through $S$:
 
-$$\frac{\partial u}{\partial t} + \nabla \cdot \underbrace{(-D_u\,\nabla u)}_{F_u} = \underbrace{R_u(u, v)}_{S_u}$$
+$$\frac{\partial u}{\partial t} + \nabla \cdot \underbrace{(-D_u\ \nabla u)}_{F_u} = \underbrace{R_u(u, v)}_{S_u}$$
 
-$$\frac{\partial v}{\partial t} + \nabla \cdot \underbrace{(-D_v\,\nabla v)}_{F_v} = \underbrace{R_v(u, v)}_{S_v}$$
+$$\frac{\partial v}{\partial t} + \nabla \cdot \underbrace{(-D_v\ \nabla v)}_{F_v} = \underbrace{R_v(u, v)}_{S_v}$$
 
 Isolating both time derivatives gives the vector form actually handed to a solver:
 
 $$\frac{\partial \mathbf{u}}{\partial t} = f(\mathbf{u},\mathbf{x},t), \qquad \mathbf{u} = [u,v]^\top$$
 
-$F_u$/$F_v$ are what each species' diffusion moves through space, on its own; $S_u = R_u$/$S_v = R_v$ are what the local reaction kinetics create or consume, independent of transport — exactly where the two species couple, since $R_u$ depends on $v$ and $R_v$ on $u$. Substituting both components:
+$F_u$, $F_v$ are what each species' diffusion moves through space, on its own; $S_u = R_u$, $S_v = R_v$ are what the local reaction kinetics create or consume, independent of transport — exactly where the two species couple, since $R_u$ depends on $v$ and $R_v$ on $u$. Substituting both components:
 
 $$f(\mathbf{u},\mathbf{x},t) = \begin{bmatrix} R_u(u,v) + D_u\ \nabla^2 u \\ R_v(u,v) + D_v\ \nabla^2 v \end{bmatrix}$$
 
@@ -157,7 +157,7 @@ $$f(\mathbf{u},\mathbf{x},t) = \begin{bmatrix} R_u(u,v) + D_u\ \nabla^2 u \\ R_v
 |---|---|---|
 | $\mathbf{u}(\mathbf{x},t) = [u, v]^\top$ | multi-component state | `ContextValue::VectorField` ($n_\text{nodes} \times 2$) |
 | $D_u, D_v$ | species diffusivities | `ContextVariable::External { name: "D_u" }`, `"D_v"` → `ContextValue::Scalar` |
-| $f(\mathbf{u},\mathbf{x},t) = \begin{bmatrix} R_u(u,v)+D_u\nabla^2 u \\ R_v(u,v)+D_v\nabla^2 v\end{bmatrix}$ | right-hand side actually integrated — nonlinear coupling via $R_u$/$R_v$ | assembled by `PhysicalModel::compute_physics()` |
+| $f(\mathbf{u},\mathbf{x},t) = \begin{bmatrix} R_u(u,v)+D_u\nabla^2 u \ \ R_v(u,v)+D_v\nabla^2 v\end{bmatrix}$ | right-hand side actually integrated — nonlinear coupling via $R_u$/$R_v$ | assembled by `PhysicalModel::compute_physics()` |
 
 Full multi-component support at milestone [v0.3.0](https://github.com/biface/oxiflow/milestone/14).
 
@@ -169,11 +169,11 @@ Full multi-component support at milestone [v0.3.0](https://github.com/biface/oxi
 
 **Original equation** (water volume conservation):
 
-$$\frac{\partial \theta}{\partial t} = \nabla \cdot \bigl(K(\theta)\,\nabla \psi\bigr)$$
+$$\frac{\partial \theta}{\partial t} = \nabla \cdot \bigl(K(\theta)\ \nabla \psi\bigr)$$
 
 **Transformation.** Move the flux term to the left-hand side:
 
-$$\frac{\partial \theta}{\partial t} + \nabla \cdot \underbrace{\bigl(-K(\theta)\,\nabla \psi\bigr)}_{F} = \underbrace{0}_{S}$$
+$$\frac{\partial \theta}{\partial t} + \nabla \cdot \underbrace{\bigl(-K(\theta)\ \nabla \psi\bigr)}_{F} = \underbrace{0}_{S}$$
 
 Isolating $\partial\theta/\partial t$ gives the form actually handed to a solver:
 
