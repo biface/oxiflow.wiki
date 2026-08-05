@@ -157,7 +157,7 @@ $$f(\mathbf{u},\mathbf{x},t) = \begin{bmatrix} R_u(u,v) + D_u\ \nabla^2 u \\ R_v
 |---|---|---|
 | $\mathbf{u}(\mathbf{x},t) = [u, v]^\top$ | multi-component state | `ContextValue::VectorField` ($n_\text{nodes} \times 2$) |
 | $D_u, D_v$ | species diffusivities | `ContextVariable::External { name: "D_u" }`, `"D_v"` → `ContextValue::Scalar` |
-| $f(\mathbf{u},\mathbf{x},t) = \begin{bmatrix} R_u(u,v)+D_u\nabla^2 u \ \ R_v(u,v)+D_v\nabla^2 v\end{bmatrix}$ | right-hand side actually integrated — nonlinear coupling via $R_u$/$R_v$ | assembled by `PhysicalModel::compute_physics()` |
+| $f(\mathbf{u},\mathbf{x},t) = \begin{bmatrix} R_u(u,v) + D_u\ \nabla^2 u \\ R_v(u,v) + D_v\ \nabla^2 v \end{bmatrix}$ | right-hand side actually integrated — nonlinear coupling via $R_u$/$R_v$ | assembled by `PhysicalModel::compute_physics()` |
 
 Full multi-component support at milestone [v0.3.0](https://github.com/biface/oxiflow/milestone/14).
 
