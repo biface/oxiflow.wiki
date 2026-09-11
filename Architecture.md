@@ -190,14 +190,14 @@ pub enum IntegratorSpec {
  
 ### Dense or sparse: a HOW-only choice
  
-Every implicit integrator (`BackwardEuler`, `CrankNicolson`, `BDF2`) solves a linear system at each Newton step. Two solver families exist behind the same interface — `SparseLinearSolver`, a trait sibling to the dense path, not a sub-trait of it, following the same non-inheritance discipline as `FluxDivergenceOperator`/`DiscreteOperator` below. Selection is explicit, never inferred from problem size:
+Every implicit integrator (`BackwardEuler`, `CrankNicolson`, `BDF2`) solves a linear system at each Newton step. Two solver families exist behind the same interface — `SparseLinearSolver`, a trait sibling to the dense path, not a sub-trait of it, following the same non-inheritance discipline as `FluxDivergenceOperator`/`DiscreteOperator` below <sup>[[INV-5]](#fem-invariants)</sup>. Selection is explicit, never inferred from problem size:
  
 ```rust
 solver.with_sparse_solver(FaerSparseSolver::default())
       .with_jacobian_bandwidth(scheme.stencil_radius()) // HOW reads a HOW-side property
 ```
  
-`jacobian_bandwidth` is asserted by the caller, never read back from a `PhysicalModel` — bandwidth is a property of the numerical scheme in use (`stencil_radius()`, see [below](#spatial-discretization-operators--inv-2)), not of the physics itself. **Known gap:** `BDF2Solver` has no sparse builders yet — `IntegratorSpec::BDF2` deliberately carries no `sparse` field until that parity is delivered.
+`jacobian_bandwidth` is asserted by the caller, never read back from a `PhysicalModel` — bandwidth is a property of the numerical scheme in use (`stencil_radius()`, see [below](#spatial-discretization-operators--inv-2)), not of the physics itself <sup>[[INV-8]](#fem-invariants)</sup>. **Known gap:** `BDF2Solver` has no sparse builders yet — `IntegratorSpec::BDF2` deliberately carries no `sparse` field until that parity is delivered.
  
 ### Newton iteration for implicit integrators
  
@@ -252,7 +252,7 @@ graph TD
  
 ### `DiscretizedModel<Op>` — wiring a scheme into `PhysicalModel`
  
-`DiscretizedModel<Op>` wraps a `FluxDivergenceOperator` scheme (FV, WENO) as an ordinary `PhysicalModel`, returning only the `-∇·F(u, ∇u)` contribution — the spatial counterpart to `CompositeModel`'s temporal composition (DD-037). `Op` is bound to `FluxDivergenceOperator`, not `DiscreteOperator` (DD-038, amendment 2): an FD scheme cannot be plugged in here — that is a compile error, not a silent runtime bug. When a real source term exists, it composes through the already-delivered `CompositeModel`, no new trait needed:
+`DiscretizedModel<Op>` wraps a `FluxDivergenceOperator` scheme (FV, WENO) as an ordinary `PhysicalModel`, returning only the `-∇·F(u, ∇u)` contribution — the spatial counterpart to `CompositeModel`'s temporal composition (DD-037) <sup>[[INV-7]](#fem-invariants)</sup>. `Op` is bound to `FluxDivergenceOperator`, not `DiscreteOperator` (DD-038, amendment 2): an FD scheme cannot be plugged in here — that is a compile error, not a silent runtime bug. When a real source term exists, it composes through the already-delivered `CompositeModel`, no new trait needed:
  
 ```rust
 let full_model = CompositeModel::new(vec![
@@ -401,8 +401,12 @@ Covariant transformation semantics (`D'_ij = J_ik · D_kl · J_jl^T`) belong to 
 | INV-2 | Integrators decoupled from the spatial scheme — see [Spatial discretization operators](#spatial-discretization-operators--inv-2) | v0.5.0 |
 | INV-3 | Cross-domain coupling only via `CouplingOperator` | v0.3.0 |
 | INV-4 | All public traits are object-safe | v2.0.0 |
+| INV-5 | Explicit linear-system format — any trait representing a linear system declares its concrete format in its own signature (dense, sparse, saddle-point block); no implicit conversion between formats inside one trait — see [Dense or sparse: a HOW-only choice](#dense-or-sparse-a-how-only-choice) | v0.6.0 |
+| INV-6 | `Mesh` locality — `Mesh` assumes a local neighbourhood structure; a type without one (e.g. a spectral basis) must not implement `Mesh` wholesale, only the genuinely locality-independent parts via a minimal common ancestor | v1.9.0 (J19) |
+| INV-7 | Spatial coupling (INV-3) ≠ temporal/operator coupling — `CouplingOperator` is reserved for inter-domain coupling; sequential composition on a shared state (operator splitting) or velocity-pressure coupling are cousin families, never routed through it | v0.4.0 |
+| INV-8 | No HOW concern on a WHAT type — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` never carry a HOW-level field (Jacobian bandwidth, GPU dispatch threshold, solver tolerance); all HOW configuration goes through the solver's own builder | v0.6.0 |
  
-A separate five-invariant family, INV-GPU-1 to INV-GPU-5 (DD-026), governs GPU-readiness of numerical data types (contiguous memory, explicit dimensions, no trait objects, documented layout, `GPU-READY` annotation) — distinct from the INV-1–4 table above, not merged into it.
+A separate five-invariant family, INV-GPU-1 to INV-GPU-5 (DD-026), governs GPU-readiness of numerical data types (contiguous memory, explicit dimensions, no trait objects, documented layout, `GPU-READY` annotation) — distinct from the INV-1–8 table above, not merged into it.
  
 ---
  
@@ -604,14 +608,14 @@ pub enum IntegratorSpec {
  
 ### Dense ou creux : un choix purement HOW
  
-Chaque intégrateur implicite (`BackwardEuler`, `CrankNicolson`, `BDF2`) résout un système linéaire à chaque pas de Newton. Deux familles de solveurs coexistent derrière la même interface — `SparseLinearSolver`, trait frère du chemin dense, pas un sous-trait, suivant la même discipline de non-héritage que `FluxDivergenceOperator`/`DiscreteOperator` plus bas. La sélection est explicite, jamais déduite de la taille du problème :
+Chaque intégrateur implicite (`BackwardEuler`, `CrankNicolson`, `BDF2`) résout un système linéaire à chaque pas de Newton. Deux familles de solveurs coexistent derrière la même interface — `SparseLinearSolver`, trait frère du chemin dense, pas un sous-trait, suivant la même discipline de non-héritage que `FluxDivergenceOperator`/`DiscreteOperator` plus bas <sup>[[INV-5]](#invariants-fem)</sup>. La sélection est explicite, jamais déduite de la taille du problème :
  
 ```rust
 solver.with_sparse_solver(FaerSparseSolver::default())
       .with_jacobian_bandwidth(scheme.stencil_radius()) // le HOW lit une propriété HOW
 ```
  
-`jacobian_bandwidth` est affirmé par l'appelant, jamais relu depuis un `PhysicalModel` — la largeur de bande est une propriété du schéma numérique utilisé (`stencil_radius()`, voir [ci-dessous](#opérateurs-de-discrétisation-spatiale--inv-2)), pas de la physique elle-même. **Écart connu :** `BDF2Solver` n'a pas encore de builders creux — `IntegratorSpec::BDF2` ne porte délibérément aucun champ `sparse` tant que cette parité n'est pas livrée.
+`jacobian_bandwidth` est affirmé par l'appelant, jamais relu depuis un `PhysicalModel` — la largeur de bande est une propriété du schéma numérique utilisé (`stencil_radius()`, voir [ci-dessous](#opérateurs-de-discrétisation-spatiale--inv-2)), pas de la physique elle-même <sup>[[INV-8]](#invariants-fem)</sup>. **Écart connu :** `BDF2Solver` n'a pas encore de builders creux — `IntegratorSpec::BDF2` ne porte délibérément aucun champ `sparse` tant que cette parité n'est pas livrée.
  
 ### Newton itéré pour les intégrateurs implicites
  
@@ -666,7 +670,7 @@ graph TD
  
 ### `DiscretizedModel<Op>` — brancher un schéma dans `PhysicalModel`
  
-`DiscretizedModel<Op>` enveloppe un schéma `FluxDivergenceOperator` (FV, WENO) en un `PhysicalModel` ordinaire, ne retournant que la contribution `-∇·F(u, ∇u)` — le pendant spatial de la composition temporelle de `CompositeModel` (DD-037). `Op` est borné à `FluxDivergenceOperator`, pas à `DiscreteOperator` (DD-038, amendement 2) : un schéma FD ne peut pas s'y brancher — c'est une erreur de compilation, pas un bug silencieux au runtime. Quand un vrai terme source existe, il se compose via `CompositeModel`, déjà livré, sans nouveau trait :
+`DiscretizedModel<Op>` enveloppe un schéma `FluxDivergenceOperator` (FV, WENO) en un `PhysicalModel` ordinaire, ne retournant que la contribution `-∇·F(u, ∇u)` — le pendant spatial de la composition temporelle de `CompositeModel` (DD-037) <sup>[[INV-7]](#invariants-fem)</sup>. `Op` est borné à `FluxDivergenceOperator`, pas à `DiscreteOperator` (DD-038, amendement 2) : un schéma FD ne peut pas s'y brancher — c'est une erreur de compilation, pas un bug silencieux au runtime. Quand un vrai terme source existe, il se compose via `CompositeModel`, déjà livré, sans nouveau trait :
  
 ```rust
 let full_model = CompositeModel::new(vec![
@@ -813,8 +817,12 @@ La sémantique de transformation covariante (`D'_ij = J_ik · D_kl · J_jl^T`) a
 | INV-2 | Intégrateurs découplés du schéma spatial — voir [Opérateurs de discrétisation spatiale](#opérateurs-de-discrétisation-spatiale--inv-2) | v0.5.0 |
 | INV-3 | Couplage inter-domaines uniquement via `CouplingOperator` | v0.3.0 |
 | INV-4 | Tous les traits publics sont object-safe | v2.0.0 |
+| INV-5 | Format de système linéaire explicite — tout trait représentant un système linéaire déclare son format concret dans sa propre signature (dense, creux, bloc point-selle) ; aucune conversion implicite entre formats à l'intérieur d'un même trait — voir [Dense ou creux : un choix purement HOW](#dense-ou-creux--un-choix-purement-how) | v0.6.0 |
+| INV-6 | Localité de `Mesh` — `Mesh` suppose une structure de voisinage locale ; un type sans relation de voisinage locale (base spectrale) ne doit pas implémenter `Mesh` en totalité, seules les parties réellement indépendantes de la localité via un ancêtre commun minimal | v1.9.0 (J19) |
+| INV-7 | Couplage spatial (INV-3) ≠ couplage temporel/d'opérateur — `CouplingOperator` est réservé au couplage inter-domaines ; la composition séquentielle sur un même état (splitting d'opérateurs) ou le couplage vitesse-pression sont des familles cousines, jamais portées par `CouplingOperator` | v0.4.0 |
+| INV-8 | Aucune préoccupation HOW sur un type WHAT — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` ne portent jamais un champ de niveau HOW (largeur de bande de Jacobien, seuil de dispatch GPU, tolérance de solveur) ; toute configuration HOW passe par la configuration du solveur | v0.6.0 |
  
-Une famille distincte de cinq invariants, INV-GPU-1 à INV-GPU-5 (DD-026), régit la compatibilité GPU des types de données numériques (mémoire contiguë, dimensions explicites, absence de trait objects, layout documenté, annotation `GPU-READY`) — distincte du tableau INV-1–4 ci-dessus, non fusionnée avec lui.
+Une famille distincte de cinq invariants, INV-GPU-1 à INV-GPU-5 (DD-026), régit la compatibilité GPU des types de données numériques (mémoire contiguë, dimensions explicites, absence de trait objects, layout documenté, annotation `GPU-READY`) — distincte du tableau INV-1–8 ci-dessus, non fusionnée avec lui.
  
 ---
  
