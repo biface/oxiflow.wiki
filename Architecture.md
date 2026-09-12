@@ -395,16 +395,16 @@ Covariant transformation semantics (`D'_ij = J_ik · D_kl · J_jl^T`) belong to 
  
 ## FEM invariants
  
-| INV | Guarantee | Active from |
-|---|---|---|
-| INV-1 | No `dx`/`nx` in the public API | v0.1.0 |
-| INV-2 | Integrators decoupled from the spatial scheme — see [Spatial discretization operators](#spatial-discretization-operators--inv-2) | v0.5.0 |
-| INV-3 | Cross-domain coupling only via `CouplingOperator` | v0.3.0 |
-| INV-4 | All public traits are object-safe | v2.0.0 |
-| INV-5 | Explicit linear-system format — any trait representing a linear system declares its concrete format in its own signature (dense, sparse, saddle-point block); no implicit conversion between formats inside one trait — see [Dense or sparse: a HOW-only choice](#dense-or-sparse-a-how-only-choice) | v0.6.0 |
-| INV-6 | `Mesh` locality — `Mesh` assumes a local neighbourhood structure; a type without one (e.g. a spectral basis) must not implement `Mesh` wholesale, only the genuinely locality-independent parts via a minimal common ancestor | v1.9.0 (J19) |
-| INV-7 | Spatial coupling (INV-3) ≠ temporal/operator coupling — `CouplingOperator` is reserved for inter-domain coupling; sequential composition on a shared state (operator splitting) or velocity-pressure coupling are cousin families, never routed through it | v0.4.0 |
-| INV-8 | No HOW concern on a WHAT type — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` never carry a HOW-level field (Jacobian bandwidth, GPU dispatch threshold, solver tolerance); all HOW configuration goes through the solver's own builder | v0.6.0 |
+| INV | Guarantee | Active from | To be implemented |
+|---|---|---|---|
+| INV-1 | No `dx`/`nx` in the public API | v0.1.0 | |
+| INV-2 | Integrators decoupled from the spatial scheme — see [Spatial discretization operators](#spatial-discretization-operators--inv-2) | v0.5.0 | |
+| INV-3 | Cross-domain coupling only via `CouplingOperator` | v0.3.0 | |
+| INV-4 | All public traits are object-safe | v2.0.0 | |
+| INV-5 | Explicit linear-system format — any trait representing a linear system declares its concrete format in its own signature (dense, sparse, saddle-point block); no implicit conversion between formats inside one trait — see [Dense or sparse: a HOW-only choice](#dense-or-sparse-a-how-only-choice) | v0.6.0 | |
+| INV-6 | `Mesh` locality — `Mesh` assumes a local neighbourhood structure; a type without one (e.g. a spectral basis) must not implement `Mesh` wholesale, only the genuinely locality-independent parts via a minimal common ancestor | - | v1.9.0 (J19) |
+| INV-7 | Spatial coupling (INV-3) ≠ temporal/operator coupling — `CouplingOperator` is reserved for inter-domain coupling; sequential composition on a shared state (operator splitting) or velocity-pressure coupling are cousin families, never routed through it | v0.4.0 | |
+| INV-8 | No HOW concern on a WHAT type — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` never carry a HOW-level field (Jacobian bandwidth, GPU dispatch threshold, solver tolerance); all HOW configuration goes through the solver's own builder | v0.6.0 | |
  
 A separate five-invariant family, INV-GPU-1 to INV-GPU-5 (DD-026), governs GPU-readiness of numerical data types (contiguous memory, explicit dimensions, no trait objects, documented layout, `GPU-READY` annotation) — distinct from the INV-1–8 table above, not merged into it.
  
@@ -792,7 +792,7 @@ Aucune API publique n'expose `dx`, `nx` ou des indices bruts <sup>[[INV-1]](#inv
  
 ## ContextValue — deux axes orthogonaux
  
-| Axe | Variant | Actif |
+| Axe | Variant | Actif | 
 |---|---|---|
 | Objet ponctuel rang 0 | `Scalar(f64)` | [Core architecture](https://github.com/biface/oxiflow/milestone/12) |
 | Flag logique | `Boolean(bool)` | [Core architecture](https://github.com/biface/oxiflow/milestone/12) |
@@ -811,16 +811,16 @@ La sémantique de transformation covariante (`D'_ij = J_ik · D_kl · J_jl^T`) a
  
 ## Invariants FEM
  
-| INV | Garantie | Actif depuis |
-|---|---|---|
-| INV-1 | Pas de `dx`/`nx` dans l'API publique | v0.1.0 |
-| INV-2 | Intégrateurs découplés du schéma spatial — voir [Opérateurs de discrétisation spatiale](#opérateurs-de-discrétisation-spatiale--inv-2) | v0.5.0 |
-| INV-3 | Couplage inter-domaines uniquement via `CouplingOperator` | v0.3.0 |
-| INV-4 | Tous les traits publics sont object-safe | v2.0.0 |
-| INV-5 | Format de système linéaire explicite — tout trait représentant un système linéaire déclare son format concret dans sa propre signature (dense, creux, bloc point-selle) ; aucune conversion implicite entre formats à l'intérieur d'un même trait — voir [Dense ou creux : un choix purement HOW](#dense-ou-creux--un-choix-purement-how) | v0.6.0 |
-| INV-6 | Localité de `Mesh` — `Mesh` suppose une structure de voisinage locale ; un type sans relation de voisinage locale (base spectrale) ne doit pas implémenter `Mesh` en totalité, seules les parties réellement indépendantes de la localité via un ancêtre commun minimal | v1.9.0 (J19) |
-| INV-7 | Couplage spatial (INV-3) ≠ couplage temporel/d'opérateur — `CouplingOperator` est réservé au couplage inter-domaines ; la composition séquentielle sur un même état (splitting d'opérateurs) ou le couplage vitesse-pression sont des familles cousines, jamais portées par `CouplingOperator` | v0.4.0 |
-| INV-8 | Aucune préoccupation HOW sur un type WHAT — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` ne portent jamais un champ de niveau HOW (largeur de bande de Jacobien, seuil de dispatch GPU, tolérance de solveur) ; toute configuration HOW passe par la configuration du solveur | v0.6.0 |
+| INV | Garantie | Actif depuis | À implémenter |
+|---|---|---|---|
+| INV-1 | Pas de `dx`/`nx` dans l'API publique | v0.1.0 | |
+| INV-2 | Intégrateurs découplés du schéma spatial — voir [Opérateurs de discrétisation spatiale](#opérateurs-de-discrétisation-spatiale--inv-2) | v0.5.0 | |
+| INV-3 | Couplage inter-domaines uniquement via `CouplingOperator` | v0.3.0 | |
+| INV-4 | Tous les traits publics sont object-safe | v2.0.0 | |
+| INV-5 | Format de système linéaire explicite — tout trait représentant un système linéaire déclare son format concret dans sa propre signature (dense, creux, bloc point-selle) ; aucune conversion implicite entre formats à l'intérieur d'un même trait — voir [Dense ou creux : un choix purement HOW](#dense-ou-creux--un-choix-purement-how) | v0.6.0 | |
+| INV-6 | Localité de `Mesh` — `Mesh` suppose une structure de voisinage locale ; un type sans relation de voisinage locale (base spectrale) ne doit pas implémenter `Mesh` en totalité, seules les parties réellement indépendantes de la localité via un ancêtre commun minimal | - | v1.9.0 (J19) |
+| INV-7 | Couplage spatial (INV-3) ≠ couplage temporel/d'opérateur — `CouplingOperator` est réservé au couplage inter-domaines ; la composition séquentielle sur un même état (splitting d'opérateurs) ou le couplage vitesse-pression sont des familles cousines, jamais portées par `CouplingOperator` | v0.4.0 | |
+| INV-8 | Aucune préoccupation HOW sur un type WHAT — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` ne portent jamais un champ de niveau HOW (largeur de bande de Jacobien, seuil de dispatch GPU, tolérance de solveur) ; toute configuration HOW passe par la configuration du solveur | v0.6.0 | |
  
 Une famille distincte de cinq invariants, INV-GPU-1 à INV-GPU-5 (DD-026), régit la compatibilité GPU des types de données numériques (mémoire contiguë, dimensions explicites, absence de trait objects, layout documenté, annotation `GPU-READY`) — distincte du tableau INV-1–8 ci-dessus, non fusionnée avec lui.
  
