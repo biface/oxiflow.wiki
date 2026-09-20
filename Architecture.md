@@ -3,7 +3,7 @@
  
 🇬🇧 English | [🇫🇷 Français](#French)
  
-> **Versioning note:** public API stability (1.0.0) is not tied, for now, to the milestones currently in progress. The freeze will be evaluated regularly but will not be reached before version v0.30.0, once the numerical core is judged "exhaustive". However, `cargo-semver-checks` runs in the release pipeline from version [v0.10.0](https://github.com/biface/oxiflow/milestone/18) onward, applying Cargo's `0.x` compatibility rules (a `0.x` minor bump is an allowed breaking change) until version 1.0.0 is actually declared. Development is not chaotic, however: API stability is systematically assessed at every development step and every enrichment of this library's interface. — @biface, September 2026
+> **Versioning note:** public API stability (1.0.0, [DQ-016](https://github.com/biface/oxiflow/issues/16)) is not tied, for now, to the milestones currently in progress. The freeze will be evaluated regularly but will not be reached before version v0.30.0, once the numerical core is judged "exhaustive". However, `cargo-semver-checks` runs in the release pipeline from version [v0.10.0](https://github.com/biface/oxiflow/milestone/18) onward, applying Cargo's `0.x` compatibility rules (a `0.x` minor bump is an allowed breaking change) until version 1.0.0 is actually declared. Development is not chaotic, however: API stability is systematically assessed at every development step and every enrichment of this library's interface. — @biface, September 2026
  
 ---
  
@@ -243,11 +243,11 @@ graph TD
  
 | Type | Scheme | Trait | Milestone |
 |---|---|---|---|
-| `fd::UpwindGradient`, `fd::CenteredGradient`, `fd::CenteredLaplacian` | FD | `DiscreteOperator` | v0.5.0 |
-| `fv::FVCenteredFlux`, `fv::FVUpwindFlux` | FV | `FluxDivergenceOperator` | v0.5.0 |
-| `weno::WENO3`, `weno::WENO5` | WENO | `FluxDivergenceOperator` | v0.5.0 |
-| `limiters::LimitedFlux` (`MinMod`/`VanLeer`/`Superbee`) | MUSCL | `FluxDivergenceOperator` | v0.5.0 |
-| `adaptive::AdaptiveFlux` (WENO3/limiter blend, Péclet-gated) | — | `FluxDivergenceOperator` | v0.5.0 |
+| `fd::UpwindGradient`, `fd::CenteredGradient`, `fd::CenteredLaplacian` | FD | `DiscreteOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
+| `fv::FVCenteredFlux`, `fv::FVUpwindFlux` | FV | `FluxDivergenceOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
+| `weno::WENO3`, `weno::WENO5` | WENO | `FluxDivergenceOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
+| `limiters::LimitedFlux` (`MinMod`/`VanLeer`/`Superbee`) | MUSCL | `FluxDivergenceOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
+| `adaptive::AdaptiveFlux` (WENO3/limiter blend, Péclet-gated) | — | `FluxDivergenceOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
 | `FiniteElement` | FEM P1/P2 | TBD | [v0.12.0](https://github.com/biface/oxiflow/milestone/27)/[v0.12.5](https://github.com/biface/oxiflow/milestone/37) (J12, [DT-052](https://github.com/biface/oxiflow/issues/153)/[DD-053](https://github.com/biface/oxiflow/issues/155)) |
  
 ### `DiscretizedModel<Op>` — wiring a scheme into `PhysicalModel`
@@ -397,14 +397,14 @@ Covariant transformation semantics (`D'_ij = J_ik · D_kl · J_jl^T`) belong to 
  
 | INV | Guarantee | Active from | To be implemented |
 |---|---|---|---|
-| INV-1 | No `dx`/`nx` in the public API | v0.1.0 | |
-| INV-2 | Integrators decoupled from the spatial scheme — see [Spatial discretization operators](#spatial-discretization-operators--inv-2) | v0.5.0 | |
-| INV-3 | Cross-domain coupling only via `CouplingOperator` | v0.3.0 | |
+| INV-1 | No `dx`/`nx` in the public API | [v0.1.0](https://github.com/biface/oxiflow/milestone/12) | |
+| INV-2 | Integrators decoupled from the spatial scheme — see [Spatial discretization operators](#spatial-discretization-operators--inv-2) | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) | |
+| INV-3 | Cross-domain coupling only via `CouplingOperator` | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) | |
 | INV-4 | All public traits are object-safe | [v0.20.0](https://github.com/biface/oxiflow/milestone/19) (J20 checkpoint, [DQ-063](https://github.com/biface/oxiflow/issues/165)) | |
-| INV-5 | Explicit linear-system format — any trait representing a linear system declares its concrete format in its own signature (dense, sparse, saddle-point block); no implicit conversion between formats inside one trait — see [Dense or sparse: a HOW-only choice](#dense-or-sparse-a-how-only-choice) | v0.6.0 | |
-| INV-6 | `Mesh` locality — `Mesh` assumes a local neighbourhood structure; a type without one (e.g. a spectral basis) must not implement `Mesh` wholesale, only the genuinely locality-independent parts via a minimal common ancestor | - | v0.19.0 (J19) |
-| INV-7 | Spatial coupling (INV-3) ≠ temporal/operator coupling — `CouplingOperator` is reserved for inter-domain coupling; sequential composition on a shared state (operator splitting) or velocity-pressure coupling are cousin families, never routed through it | v0.4.0 | |
-| INV-8 | No HOW concern on a WHAT type — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` never carry a HOW-level field (Jacobian bandwidth, GPU dispatch threshold, solver tolerance); all HOW configuration goes through the solver's own builder | v0.6.0 | |
+| INV-5 | Explicit linear-system format — any trait representing a linear system declares its concrete format in its own signature (dense, sparse, saddle-point block); no implicit conversion between formats inside one trait — see [Dense or sparse: a HOW-only choice](#dense-or-sparse-a-how-only-choice) | [v0.6.0](https://github.com/biface/oxiflow/milestone/22) | |
+| INV-6 | `Mesh` locality — `Mesh` assumes a local neighbourhood structure; a type without one (e.g. a spectral basis) must not implement `Mesh` wholesale, only the genuinely locality-independent parts via a minimal common ancestor | - | [v0.19.0](https://github.com/biface/oxiflow/milestone/34) (J19) |
+| INV-7 | Spatial coupling (INV-3) ≠ temporal/operator coupling — `CouplingOperator` is reserved for inter-domain coupling; sequential composition on a shared state (operator splitting) or velocity-pressure coupling are cousin families, never routed through it | [v0.4.0](https://github.com/biface/oxiflow/milestone/15) | |
+| INV-8 | No HOW concern on a WHAT type — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` never carry a HOW-level field (Jacobian bandwidth, GPU dispatch threshold, solver tolerance); all HOW configuration goes through the solver's own builder | [v0.6.0](https://github.com/biface/oxiflow/milestone/22) | |
  
 A separate five-invariant family, INV-GPU-1 to INV-GPU-5 (DD-026, [DA-026](https://github.com/biface/oxiflow/issues/73)), governs GPU-readiness of numerical data types (contiguous memory, explicit dimensions, no trait objects, documented layout, `GPU-READY` annotation) — distinct from the INV-1–8 table above, not merged into it. Session 2026-09-16: these five are being regrouped under a shared "optimisation invariants" heading alongside two further planned families — sparse-format end-to-end consistency, and the shared CPU-parallel dispatch policy ([DA-048](https://github.com/biface/oxiflow/issues/140)) — not yet applied to this page. INV-GPU-1's wording (naming `DMatrix`/`DVector` specifically) is also under review: it already falls short of [DD-051](https://github.com/biface/oxiflow/issues/152)'s and [DD-057](https://github.com/biface/oxiflow/issues/159)'s fixed-size `SVector`/`SMatrix` buffers, equally contiguous but not literally those two types. More broadly, every milestone from [v0.11.0](https://github.com/biface/oxiflow/milestone/26) through [v0.20.0](https://github.com/biface/oxiflow/milestone/19) introduces new numerical containers or dispatch sites — GPU-readiness, sparse-format consistency, and the shared parallel-dispatch policy must each be explicitly addressed at every one of them, not only where a gap has already surfaced.
  
@@ -421,7 +421,7 @@ See [GitHub issues — type: decision](https://github.com/biface/oxiflow/issues?
  
 [🇬🇧 English](#English) | 🇫🇷 Français
  
-> **Note de versionnement :** la stabilité de l'API publique (1.0.0) n'est pas liée pour le moment aux développements en cours. Le gel sera évalué régulièrement mais ne sera pas atteint avant la version v0.30.0 où le noyau numérique est jugé « exhaustif ». Cependant, `cargo-semver-checks` s'exécute dans le pipeline de publication à partir de la version [v0.10.0](https://github.com/biface/oxiflow/milestone/18), en appliquant les règles de compatibilité `0.x` de Cargo (une mise à jour mineure `0.x` est un changement de compatibilité autorisé) jusqu'à ce que la version 1.0.0 soit effectivement déclarée. Les développements ne sont cependant pas chaotiques : la stabilité de l'API est systématiquement évaluée à chaque pas de développement et d'enrichissement de l'interface de cette bibliothèque. — @biface, septembre 2026
+> **Note de versionnement :** la stabilité de l'API publique (1.0.0, [DQ-016](https://github.com/biface/oxiflow/issues/16)) n'est pas liée pour le moment aux développements en cours. Le gel sera évalué régulièrement mais ne sera pas atteint avant la version v0.30.0 où le noyau numérique est jugé « exhaustif ». Cependant, `cargo-semver-checks` s'exécute dans le pipeline de publication à partir de la version [v0.10.0](https://github.com/biface/oxiflow/milestone/18), en appliquant les règles de compatibilité `0.x` de Cargo (une mise à jour mineure `0.x` est un changement de compatibilité autorisé) jusqu'à ce que la version 1.0.0 soit effectivement déclarée. Les développements ne sont cependant pas chaotiques : la stabilité de l'API est systématiquement évaluée à chaque pas de développement et d'enrichissement de l'interface de cette bibliothèque. — @biface, septembre 2026
  
 ---
  
@@ -661,11 +661,11 @@ graph TD
  
 | Type | Schéma | Trait | Jalon |
 |---|---|---|---|
-| `fd::UpwindGradient`, `fd::CenteredGradient`, `fd::CenteredLaplacian` | FD | `DiscreteOperator` | v0.5.0 |
-| `fv::FVCenteredFlux`, `fv::FVUpwindFlux` | FV | `FluxDivergenceOperator` | v0.5.0 |
-| `weno::WENO3`, `weno::WENO5` | WENO | `FluxDivergenceOperator` | v0.5.0 |
-| `limiters::LimitedFlux` (`MinMod`/`VanLeer`/`Superbee`) | MUSCL | `FluxDivergenceOperator` | v0.5.0 |
-| `adaptive::AdaptiveFlux` (mélange WENO3/limiteur, piloté par Péclet) | — | `FluxDivergenceOperator` | v0.5.0 |
+| `fd::UpwindGradient`, `fd::CenteredGradient`, `fd::CenteredLaplacian` | FD | `DiscreteOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
+| `fv::FVCenteredFlux`, `fv::FVUpwindFlux` | FV | `FluxDivergenceOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
+| `weno::WENO3`, `weno::WENO5` | WENO | `FluxDivergenceOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
+| `limiters::LimitedFlux` (`MinMod`/`VanLeer`/`Superbee`) | MUSCL | `FluxDivergenceOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
+| `adaptive::AdaptiveFlux` (mélange WENO3/limiteur, piloté par Péclet) | — | `FluxDivergenceOperator` | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) |
 | `FiniteElement` | FEM P1/P2 | à définir | [v0.12.0](https://github.com/biface/oxiflow/milestone/27)/[v0.12.5](https://github.com/biface/oxiflow/milestone/37) (J12, [DT-052](https://github.com/biface/oxiflow/issues/153)/[DD-053](https://github.com/biface/oxiflow/issues/155)) |
  
 ### `DiscretizedModel<Op>` — brancher un schéma dans `PhysicalModel`
@@ -813,15 +813,15 @@ La sémantique de transformation covariante (`D'_ij = J_ik · D_kl · J_jl^T`) a
  
 | INV | Garantie | Actif depuis | À implémenter |
 |---|---|---|---|
-| INV-1 | Pas de `dx`/`nx` dans l'API publique | v0.1.0 | |
-| INV-2 | Intégrateurs découplés du schéma spatial — voir [Opérateurs de discrétisation spatiale](#opérateurs-de-discrétisation-spatiale--inv-2) | v0.5.0 | |
-| INV-3 | Couplage inter-domaines uniquement via `CouplingOperator` | v0.3.0 | |
+| INV-1 | Pas de `dx`/`nx` dans l'API publique | [v0.1.0](https://github.com/biface/oxiflow/milestone/1) | |
+| INV-2 | Intégrateurs découplés du schéma spatial — voir [Opérateurs de discrétisation spatiale](#opérateurs-de-discrétisation-spatiale--inv-2) | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) | |
+| INV-3 | Couplage inter-domaines uniquement via `CouplingOperator` | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) | |
 | INV-4 | Tous les traits publics sont object-safe | [v0.20.0](https://github.com/biface/oxiflow/milestone/19) (checkpoint J20, [DQ-063](https://github.com/biface/oxiflow/issues/165)) | |
-| INV-5 | Format de système linéaire explicite — tout trait représentant un système linéaire déclare son format concret dans sa propre signature (dense, creux, bloc point-selle) ; aucune conversion implicite entre formats à l'intérieur d'un même trait — voir [Dense ou creux : un choix purement HOW](#dense-ou-creux--un-choix-purement-how) | v0.6.0 | |
-| INV-6 | Localité de `Mesh` — `Mesh` suppose une structure de voisinage locale ; un type sans relation de voisinage locale (base spectrale) ne doit pas implémenter `Mesh` en totalité, seules les parties réellement indépendantes de la localité via un ancêtre commun minimal | - | v0.19.0 (J19) |
-| INV-7 | Couplage spatial (INV-3) ≠ couplage temporel/d'opérateur — `CouplingOperator` est réservé au couplage inter-domaines ; la composition séquentielle sur un même état (splitting d'opérateurs) ou le couplage vitesse-pression sont des familles cousines, jamais portées par `CouplingOperator` | v0.4.0 | |
-| INV-8 | Aucune préoccupation HOW sur un type WHAT — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` ne portent jamais un champ de niveau HOW (largeur de bande de Jacobien, seuil de dispatch GPU, tolérance de solveur) ; toute configuration HOW passe par la configuration du solveur | v0.6.0 | |
- 
+| INV-5 | Format de système linéaire explicite — tout trait représentant un système linéaire déclare son format concret dans sa propre signature (dense, creux, bloc point-selle) ; aucune conversion implicite entre formats à l'intérieur d'un même trait — voir [Dense ou creux : un choix purement HOW](#dense-ou-creux--un-choix-purement-how) | [v0.6.0](https://github.com/biface/oxiflow/milestone/22) | |
+| INV-6 | Localité de `Mesh` — `Mesh` suppose une structure de voisinage locale ; un type sans relation de voisinage locale (base spectrale) ne doit pas implémenter `Mesh` en totalité, seules les parties réellement indépendantes de la localité via un ancêtre commun minimal | - | [v0.19.0](https://github.com/biface/oxiflow/milestone/34) (J19) |
+| INV-7 | Couplage spatial (INV-3) ≠ couplage temporel/d'opérateur — `CouplingOperator` est réservé au couplage inter-domaines ; la composition séquentielle sur un même état (splitting d'opérateurs) ou le couplage vitesse-pression sont des familles cousines, jamais portées par `CouplingOperator` | [v0.4.0](https://github.com/biface/oxiflow/milestone/15) | |
+| INV-8 | Aucune préoccupation HOW sur un type WHAT — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` ne portent jamais un champ de niveau HOW (largeur de bande de Jacobien, seuil de dispatch GPU, tolérance de solveur) ; toute configuration HOW passe par la configuration du solveur | [v0.6.0](https://github.com/biface/oxiflow/milestone/22) | |
+
 Une famille distincte de cinq invariants, INV-GPU-1 à INV-GPU-5 (DD-026, [DA-026](https://github.com/biface/oxiflow/issues/73)), régit la compatibilité GPU des types de données numériques (mémoire contiguë, dimensions explicites, absence de trait objects, layout documenté, annotation `GPU-READY`) — distincte du tableau INV-1–8 ci-dessus, non fusionnée avec lui. Session du 2026-09-16 : ces cinq invariants sont en cours de regroupement sous un chapeau commun "invariants d'optimisation", aux côtés de deux familles prévues — cohérence sparse de bout en bout, et politique de dispatch parallèle partagée ([DA-048](https://github.com/biface/oxiflow/issues/140)) — pas encore appliqué à cette page. Le libellé d'INV-GPU-1 (qui nomme spécifiquement `DMatrix`/`DVector`) est également en révision : il est déjà pris en défaut par [DD-051](https://github.com/biface/oxiflow/issues/152) et [DD-057](https://github.com/biface/oxiflow/issues/159), qui s'appuient sur des tampons `SVector`/`SMatrix` à taille fixe, tout aussi contigus mais pas littéralement ces deux types. Plus largement, chaque jalon de [v0.11.0](https://github.com/biface/oxiflow/milestone/26) à [v0.20.0](https://github.com/biface/oxiflow/milestone/19) introduit de nouveaux conteneurs numériques ou points de dispatch — la compatibilité GPU, la cohérence du format sparse et la politique de dispatch parallèle partagée doivent chacune être traitées explicitement à chaque jalon, pas seulement là où un écart a déjà été trouvé.
  
 ---
