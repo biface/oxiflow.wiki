@@ -10,6 +10,7 @@ $$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x},
 - [Architecture](Architecture#English)
 - [Physical domains & equations](Physical-equations#English)
 - [Numerical integrators & solvers](Numerical-integrators#English) — overview, general reasoning, and links to the 5 detailed pages
+- [Dispatch abaques](Dispatch-abaques#English) — sizing the sequential/parallel dispatch thresholds from measured charts
 
 # 🇫🇷 Note d'introduction et d'explication sur Oxiflow
 
@@ -24,6 +25,7 @@ $$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x},
 - [Architecture](Architecture#French)
 - [Équations et domaines physiques](Physical-equations#French)
 - [Intégration et solveurs numériques](Numerical-integrators#French) — vue d'ensemble, raisonnement général, et liens vers les 5 pages détaillées
+- [Abaques de dispatch](Dispatch-abaques#French) — dimensionner les seuils de répartition séquentiel/parallèle à partir de graphiques mesurés
  
 ---
  
