@@ -1,0 +1,39 @@
+**🇬🇧 oxiflow**
+
+- [Home](Home)
+- [Architecture principles](Architecture#English)
+
+**Physics**
+- [Physical domains and equations](Physical-equations#English)
+
+**Numerical methods**
+- [Overview](Numerical-integrators#English)
+- [Temporal integration](Temporal-integration#English)
+  - [Explicit solvers](Explicit-solvers#English)
+  - [Implicit solvers](Implicit-solvers#English)
+  - [Solving machinery](Solving-machinery#English)
+- [Spatial integrators](Spatial-integrators#English)
+
+**Performance**
+- [Dispatch abaques](Dispatch-abaques#English)
+
+---
+
+**🇫🇷 oxiflow**
+
+- [Accueil](Home)
+- [Principes d'architecture](Architecture#French)
+
+**Physique**
+- [Domaines physiques et équations](Physical-equations#French)
+
+**Méthodes numériques**
+- [Vue d'ensemble](Numerical-integrators#French)
+- [Intégration temporelle](Temporal-integration#French)
+  - [Solveurs explicites](Explicit-solvers#French)
+  - [Solveurs implicites](Implicit-solvers#French)
+  - [Machinerie de résolution](Solving-machinery#French)
+- [Intégrateurs spatiaux](Spatial-integrators#French)
+
+**Performance**
+- [Abaques de dispatch](Dispatch-abaques#French)
