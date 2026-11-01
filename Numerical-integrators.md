@@ -45,11 +45,13 @@ where $(\nabla \cdot F)_i$ is the discrete approximation of the flux divergence 
 
 **Explicit and implicit steps.** An *explicit* step computes $\mathbf{u}^{n+1}$ directly from known states, for example Forward Euler:
 
-$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t\, \mathbf{f}(\mathbf{u}^n, t^n)$$
+$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^n, t^n)$$
+
+$\mathbf{f}$ is a rate of change (units of $u$ per unit of time), so the product $\Delta t \cdot \mathbf{f}$ is an increment with the units of $u$: the step adds to $\mathbf{u}^n$ the slope at the start of the step multiplied by the step length.
 
 An *implicit* step evaluates $\mathbf{f}$ at the unknown state, for example Backward Euler:
 
-$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t\, \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})$$
+$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})$$
 
 The unknown $\mathbf{u}^{n+1}$ now appears on both sides: each step requires solving a system of $N$ algebraic equations, nonlinear as soon as $\mathbf{f}$ is. That system is solved by Newton's method, and each Newton iteration solves a linear system.
 
@@ -176,11 +178,13 @@ où $(\nabla \cdot F)_i$ est l'approximation discrète de la divergence du flux 
 
 **Pas explicite et pas implicite.** Un pas *explicite* calcule $\mathbf{u}^{n+1}$ directement à partir d'états connus, par exemple Euler explicite :
 
-$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t\, \mathbf{f}(\mathbf{u}^n, t^n)$$
+$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^n, t^n)$$
+
+$\mathbf{f}$ est une vitesse de variation (unités de $u$ par unité de temps) : le produit $\Delta t \cdot \mathbf{f}$ est donc un accroissement qui a les unités de $u$. Le pas ajoute à $\mathbf{u}^n$ la pente au début du pas multipliée par la durée du pas.
 
 Un pas *implicite* évalue $\mathbf{f}$ en l'état inconnu, par exemple Euler implicite :
 
-$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t\, \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})$$
+$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})$$
 
 L'inconnue $\mathbf{u}^{n+1}$ apparaît alors des deux côtés : chaque pas demande de résoudre un système de $N$ équations algébriques, non linéaire dès que $\mathbf{f}$ l'est. Ce système est résolu par la méthode de Newton, et chaque itération de Newton résout un système linéaire.
 
