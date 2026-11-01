@@ -18,16 +18,18 @@ This page is the entry point of the numerical-methods pages. It explains how oxi
 
 Every problem oxiflow handles has the canonical form
 
-$$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x}, t)$$
+```math
+\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x}, t)
+```
 
 where $u(\mathbf{x}, t)$ is a field defined at every point of space and every instant. A computer cannot store a function of a continuous variable, so the field has to be replaced by a finite set of numbers, in space and in time.
 
 oxiflow does this in two separate stages, a classical approach known as the **method of lines**:
 
-1. **Space first.** The field is represented by its values $u_i(t)$ at a finite set of points (nodes or cells) of a mesh. The spatial derivatives in $\nabla \cdot F$ are replaced by combinations of neighbouring values. What remains is a system of ordinary differential equations (ODEs) in time only, one equation per unknown: the *semi-discrete* system.
+1. **Space first.** The field is represented by its values $`u_i(t)`$ at a finite set of points (nodes or cells) of a mesh. The spatial derivatives in $\nabla \cdot F$ are replaced by combinations of neighbouring values. What remains is a system of ordinary differential equations (ODEs) in time only, one equation per unknown: the *semi-discrete* system.
 2. **Time second.** That system is advanced from one instant to the next by a time integrator, exactly as one would integrate any system of ODEs.
 
-The name comes from the picture: once space is discretised, each node carries its own curve $u_i(t)$, a vertical *line* in the space-time plane, and the time integrator follows all the lines together.
+The name comes from the picture: once space is discretised, each node carries its own curve $`u_i(t)`$, a vertical *line* in the space-time plane, and the time integrator follows all the lines together.
 
 The alternative, discretising space and time together (space-time finite elements, for instance), is not used by oxiflow. Separating the two stages is what lets any spatial scheme be combined with any time integrator, and it is the numerical side of the WHAT/HOW separation described in [Architecture](Architecture#English).
 
@@ -35,54 +37,78 @@ The alternative, discretising space and time together (space-time finite element
 
 ## Mathematical formulation
 
-**Semi-discretisation.** With $N$ unknowns gathered in a vector $\mathbf{u}(t) = (u_1, \dots, u_N)^\top$, the spatial scheme produces a function $\mathbf{f}$ such that
+**Semi-discretisation.** With $N$ unknowns gathered in a vector $`\mathbf{u}(t) = (u_1, \dots, u_N)^\top`$, the spatial scheme produces a function $\mathbf{f}$ such that
 
-$$\frac{d\mathbf{u}}{dt} = \mathbf{f}(\mathbf{u}, t), \qquad f_i(\mathbf{u}, t) = S_i(\mathbf{u}, t) - (\nabla \cdot F)_i(\mathbf{u})$$
+```math
+\frac{d\mathbf{u}}{dt} = \mathbf{f}(\mathbf{u}, t), \qquad f_i(\mathbf{u}, t) = S_i(\mathbf{u}, t) - (\nabla \cdot F)_i(\mathbf{u})
+```
 
-where $(\nabla \cdot F)_i$ is the discrete approximation of the flux divergence at unknown $i$, built from a few neighbours of $i$ (the *stencil*). Boundary conditions close the stencils at the edges of the domain: they fix or constrain the values at boundary nodes before $\mathbf{f}$ is evaluated. A node whose value a condition imposes is held fixed, $du_i/dt = 0$.
+where $`(\nabla \cdot F)_i`$ is the discrete approximation of the flux divergence at unknown $i$, built from a few neighbours of $i$ (the *stencil*). Boundary conditions close the stencils at the edges of the domain: they fix or constrain the values at boundary nodes before $\mathbf{f}$ is evaluated. A node whose value a condition imposes is held fixed, $`du_i/dt = 0`$.
 
-**Initial value problem.** Together with an initial state $\mathbf{u}(t_0) = \mathbf{u}_0$, this is an initial value problem (a Cauchy problem). A time integrator replaces $\mathbf{u}(t)$ by a sequence $\mathbf{u}^n \approx \mathbf{u}(t^n)$, with $t^{n+1} = t^n + \Delta t$, computed one step at a time.
+**Initial value problem.** Together with an initial state $`\mathbf{u}(t_0) = \mathbf{u}_0`$, this is an initial value problem (a Cauchy problem). A time integrator replaces $\mathbf{u}(t)$ by a sequence $\mathbf{u}^n \approx \mathbf{u}(t^n)$, with $t^{n+1} = t^n + \Delta t$, computed one step at a time.
 
 **Explicit and implicit steps.** An *explicit* step computes $\mathbf{u}^{n+1}$ directly from known states, for example Forward Euler:
 
-$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^n, t^n)$$
+```math
+\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^n, t^n)
+```
 
 $\mathbf{f}$ is a rate of change (units of $u$ per unit of time), so the product $\Delta t \cdot \mathbf{f}$ is an increment with the units of $u$: the step adds to $\mathbf{u}^n$ the slope at the start of the step multiplied by the step length.
 
 An *implicit* step evaluates $\mathbf{f}$ at the unknown state, for example Backward Euler:
 
-$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})$$
+```math
+\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})
+```
 
 The unknown $\mathbf{u}^{n+1}$ now appears on both sides. Moving everything to one side gives the equation each step has to solve, written as a *residual* that must vanish:
 
-$$\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{u}^{n+1} - \mathbf{u}^n - \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1}) = \mathbf{0}$$
+```math
+\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{u}^{n+1} - \mathbf{u}^n - \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1}) = \mathbf{0}
+```
 
 How hard that is depends on the shape of $\mathbf{f}$:
 
 - **$\mathbf{f}$ affine in $\mathbf{u}$** (first order: $\mathbf{f}(\mathbf{u}, t) = A \cdot \mathbf{u} + \mathbf{b}(t)$, with a constant matrix $A$, as for linear diffusion). The residual is then affine too, a straight line in one dimension, and its root is found in one go by a single linear solve:
 
-$$(I - \Delta t \cdot A) \cdot \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{b}(t^{n+1})$$
+```math
+(I - \Delta t \cdot A) \cdot \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{b}(t^{n+1})
+```
 
-- **$\mathbf{f}$ nonlinear** (adsorption isotherms, reaction terms, Burgers' advection…). The residual is a curve, and no single linear solve lands on its root. The simplest remedy is Newton's method, which builds a sequence of estimates $\mathbf{u}_0, \mathbf{u}_1, \mathbf{u}_2, \dots$ converging to $\mathbf{u}^{n+1}$:
+- **$\mathbf{f}$ nonlinear** (adsorption isotherms, reaction terms, Burgers' advection…). The residual is a curve, and no single linear solve lands on its root. The simplest remedy is Newton's method, which builds a sequence of estimates $`\mathbf{u}_0, \mathbf{u}_1, \mathbf{u}_2, \dots`$ converging to $\mathbf{u}^{n+1}$:
 
-1. **Start** from a known state, the previous one: $\mathbf{u}_0 = \mathbf{u}^n$.
-2. **Linearise.** Near the current estimate $\mathbf{u}_k$, replace $\mathbf{f}$ by its tangent, its first-order expansion with the Jacobian matrix $J = \partial \mathbf{f} / \partial \mathbf{u}$:
+1. **Start** from a known state, the previous one: $`\mathbf{u}_0 = \mathbf{u}^n`$.
+2. **Linearise.** Near the current estimate $`\mathbf{u}_k`$, replace $\mathbf{f}$ by its tangent, its first-order expansion with the Jacobian matrix $J = \partial \mathbf{f} / \partial \mathbf{u}$:
 
-$$\mathbf{f}(\mathbf{u}, t^{n+1}) \approx \mathbf{f}(\mathbf{u}_k, t^{n+1}) + J(\mathbf{u}_k) \cdot (\mathbf{u} - \mathbf{u}_k)$$
+```math
+\mathbf{f}(\mathbf{u}, t^{n+1}) \approx \mathbf{f}(\mathbf{u}_k, t^{n+1}) + J(\mathbf{u}_k) \cdot (\mathbf{u} - \mathbf{u}_k)
+```
 
-   so that the residual becomes affine around $\mathbf{u}_k$:
+   so that the residual becomes affine around $`\mathbf{u}_k`$:
 
-$$\mathbf{R}(\mathbf{u}) \approx \mathbf{R}(\mathbf{u}_k) + (I - \Delta t \cdot J(\mathbf{u}_k)) \cdot (\mathbf{u} - \mathbf{u}_k)$$
+```math
+\mathbf{R}(\mathbf{u}) \approx \mathbf{R}(\mathbf{u}_k) + (I - \Delta t \cdot J(\mathbf{u}_k)) \cdot (\mathbf{u} - \mathbf{u}_k)
+```
 
-3. **Solve the affine case.** Setting this approximation to zero gives the correction $\delta\mathbf{u}_k$ by one linear solve:
+3. **Solve the affine case.** Setting this approximation to zero gives the correction $`\delta\mathbf{u}_k`$ by one linear solve:
 
-$$(I - \Delta t \cdot J(\mathbf{u}_k)) \cdot \delta\mathbf{u}_k = -\mathbf{R}(\mathbf{u}_k)$$
+```math
+(I - \Delta t \cdot J(\mathbf{u}_k)) \cdot \delta\mathbf{u}_k = -\mathbf{R}(\mathbf{u}_k)
+```
 
 4. **Update** the estimate:
 
-$$\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k = \mathbf{u}_k - (I - \Delta t \cdot J(\mathbf{u}_k))^{-1} \cdot \mathbf{R}(\mathbf{u}_k)$$
+```math
+\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k = \mathbf{u}_k - (I - \Delta t \cdot J(\mathbf{u}_k))^{-1} \cdot \mathbf{R}(\mathbf{u}_k)
+```
 
-5. **Test.** If the residual at the new estimate is small enough, $\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert \le \text{tol}_\text{abs} + \text{tol}_\text{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert$, the step is done and $\mathbf{u}^{n+1} = \mathbf{u}_{k+1}$. Otherwise go back to step 2 from $\mathbf{u}_{k+1}$, as long as the iteration budget allows; past it, the step fails rather than return an inaccurate state.
+5. **Test.** The step is done when the residual at the new estimate is small enough:
+
+```math
+\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert \le \text{tol}_{abs} + \text{tol}_{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert \quad \Longrightarrow \quad \mathbf{u}^{n+1} = \mathbf{u}_{k+1}
+```
+
+   Otherwise the loop goes back to step 2 from the new estimate, as long as the iteration budget allows; past it, the step fails rather than return an inaccurate state.
 
 Each correction is only approximate because the tangent is not the curve, but near the root the error is roughly squared at every iteration, so a few iterations usually suffice. The affine case is the special case where the tangent is the function itself: the first correction lands exactly on $\mathbf{u}^{n+1}$.
 
@@ -112,9 +138,9 @@ Each term of the formulation has one owner in the crate:
 |---|---|
 | Mesh, nodes, $\Delta x$ | `Mesh` (`UniformGrid1D` today), never exposed as `dx`/`nx` in the public API (INV-1) |
 | State $\mathbf{u}$ | `ContextValue::ScalarField` (one value per node) or `ContextValue::VectorField` (several components per node) |
-| $(\nabla \cdot F)_i$ in flux form | a `FluxDivergenceOperator` (finite volumes, WENO, limiters), wrapped as a model by `DiscretizedModel` |
+| $`(\nabla \cdot F)_i`$ in flux form | a `FluxDivergenceOperator` (finite volumes, WENO, limiters), wrapped as a model by `DiscretizedModel` |
 | Derivatives used inside a model | a `DiscreteOperator` (finite differences), reached through a `ContextCalculator` such as `FDGradientCalculator` or `FDLaplacianCalculator` |
-| $S_i$ and the rest of $\mathbf{f}$ | `PhysicalModel::compute_physics`, which returns $d\mathbf{u}/dt$; several contributions add up through `CompositeModel` |
+| $`S_i`$ and the rest of $\mathbf{f}$ | `PhysicalModel::compute_physics`, which returns $d\mathbf{u}/dt$; several contributions add up through `CompositeModel` |
 | Boundary conditions | `BoundaryCondition` implementations attached to the `Domain` |
 | Time integrator | a `Solver` (and `SteppableSolver` for single steps): explicit, implicit or composed |
 | Newton and linear systems | internal to the implicit solvers, configured through their builders |
@@ -198,16 +224,18 @@ Cette page est la porte d'entrée des pages sur les méthodes numériques. Elle 
 
 Tout problème traité par oxiflow a la forme canonique
 
-$$\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x}, t)$$
+```math
+\frac{\partial u}{\partial t} + \nabla \cdot F(u, \nabla u) = S(u, \mathbf{x}, t)
+```
 
 où $u(\mathbf{x}, t)$ est un champ défini en tout point de l'espace et à tout instant. Un ordinateur ne peut pas stocker une fonction d'une variable continue : il faut remplacer le champ par un nombre fini de valeurs, en espace et en temps.
 
 oxiflow procède en deux étapes séparées, une approche classique appelée **méthode des lignes** :
 
-1. **L'espace d'abord.** Le champ est représenté par ses valeurs $u_i(t)$ en un nombre fini de points (nœuds ou cellules) d'un maillage. Les dérivées spatiales de $\nabla \cdot F$ sont remplacées par des combinaisons de valeurs voisines. Il reste un système d'équations différentielles ordinaires (EDO) en temps seulement, une équation par inconnue : le système *semi-discret*.
+1. **L'espace d'abord.** Le champ est représenté par ses valeurs $`u_i(t)`$ en un nombre fini de points (nœuds ou cellules) d'un maillage. Les dérivées spatiales de $\nabla \cdot F$ sont remplacées par des combinaisons de valeurs voisines. Il reste un système d'équations différentielles ordinaires (EDO) en temps seulement, une équation par inconnue : le système *semi-discret*.
 2. **Le temps ensuite.** Ce système avance d'un instant au suivant grâce à un intégrateur temporel, exactement comme on intègre n'importe quel système d'EDO.
 
-Le nom vient de l'image : une fois l'espace discrétisé, chaque nœud porte sa propre courbe $u_i(t)$, une *ligne* verticale dans le plan espace-temps, et l'intégrateur temporel suit toutes les lignes ensemble.
+Le nom vient de l'image : une fois l'espace discrétisé, chaque nœud porte sa propre courbe $`u_i(t)`$, une *ligne* verticale dans le plan espace-temps, et l'intégrateur temporel suit toutes les lignes ensemble.
 
 L'autre voie, discrétiser l'espace et le temps ensemble (éléments finis espace-temps, par exemple), n'est pas utilisée par oxiflow. Séparer les deux étapes permet d'associer n'importe quel schéma spatial à n'importe quel intégrateur temporel : c'est le versant numérique de la séparation QUOI/COMMENT décrite dans [Architecture](Architecture#French).
 
@@ -215,54 +243,78 @@ L'autre voie, discrétiser l'espace et le temps ensemble (éléments finis espac
 
 ## Formulation mathématique
 
-**Semi-discrétisation.** Avec $N$ inconnues rassemblées dans un vecteur $\mathbf{u}(t) = (u_1, \dots, u_N)^\top$, le schéma spatial produit une fonction $\mathbf{f}$ telle que
+**Semi-discrétisation.** Avec $N$ inconnues rassemblées dans un vecteur $`\mathbf{u}(t) = (u_1, \dots, u_N)^\top`$, le schéma spatial produit une fonction $\mathbf{f}$ telle que
 
-$$\frac{d\mathbf{u}}{dt} = \mathbf{f}(\mathbf{u}, t), \qquad f_i(\mathbf{u}, t) = S_i(\mathbf{u}, t) - (\nabla \cdot F)_i(\mathbf{u})$$
+```math
+\frac{d\mathbf{u}}{dt} = \mathbf{f}(\mathbf{u}, t), \qquad f_i(\mathbf{u}, t) = S_i(\mathbf{u}, t) - (\nabla \cdot F)_i(\mathbf{u})
+```
 
-où $(\nabla \cdot F)_i$ est l'approximation discrète de la divergence du flux en l'inconnue $i$, construite à partir de quelques voisins de $i$ (le *stencil*). Les conditions aux limites ferment les stencils aux bords du domaine : elles fixent ou contraignent les valeurs aux nœuds de bord avant l'évaluation de $\mathbf{f}$. Un nœud dont une condition impose la valeur reste fixe, $du_i/dt = 0$.
+où $`(\nabla \cdot F)_i`$ est l'approximation discrète de la divergence du flux en l'inconnue $i$, construite à partir de quelques voisins de $i$ (le *stencil*). Les conditions aux limites ferment les stencils aux bords du domaine : elles fixent ou contraignent les valeurs aux nœuds de bord avant l'évaluation de $\mathbf{f}$. Un nœud dont une condition impose la valeur reste fixe, $`du_i/dt = 0`$.
 
-**Problème de Cauchy.** Avec un état initial $\mathbf{u}(t_0) = \mathbf{u}_0$, on obtient un problème à valeur initiale (problème de Cauchy). Un intégrateur temporel remplace $\mathbf{u}(t)$ par une suite $\mathbf{u}^n \approx \mathbf{u}(t^n)$, avec $t^{n+1} = t^n + \Delta t$, calculée pas à pas.
+**Problème de Cauchy.** Avec un état initial $`\mathbf{u}(t_0) = \mathbf{u}_0`$, on obtient un problème à valeur initiale (problème de Cauchy). Un intégrateur temporel remplace $\mathbf{u}(t)$ par une suite $\mathbf{u}^n \approx \mathbf{u}(t^n)$, avec $t^{n+1} = t^n + \Delta t$, calculée pas à pas.
 
 **Pas explicite et pas implicite.** Un pas *explicite* calcule $\mathbf{u}^{n+1}$ directement à partir d'états connus, par exemple Euler explicite :
 
-$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^n, t^n)$$
+```math
+\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^n, t^n)
+```
 
 $\mathbf{f}$ est une vitesse de variation (unités de $u$ par unité de temps) : le produit $\Delta t \cdot \mathbf{f}$ est donc un accroissement qui a les unités de $u$. Le pas ajoute à $\mathbf{u}^n$ la pente au début du pas multipliée par la durée du pas.
 
 Un pas *implicite* évalue $\mathbf{f}$ en l'état inconnu, par exemple Euler implicite :
 
-$$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})$$
+```math
+\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})
+```
 
 L'inconnue $\mathbf{u}^{n+1}$ apparaît alors des deux côtés. En passant tout du même côté, on obtient l'équation que chaque pas doit résoudre, écrite comme un *résidu* qui doit s'annuler :
 
-$$\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{u}^{n+1} - \mathbf{u}^n - \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1}) = \mathbf{0}$$
+```math
+\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{u}^{n+1} - \mathbf{u}^n - \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1}) = \mathbf{0}
+```
 
 La difficulté dépend de la forme de $\mathbf{f}$ :
 
 - **$\mathbf{f}$ affine en $\mathbf{u}$** (ordre un : $\mathbf{f}(\mathbf{u}, t) = A \cdot \mathbf{u} + \mathbf{b}(t)$, avec une matrice $A$ constante, comme pour la diffusion linéaire). Le résidu est alors affine lui aussi, une droite en dimension un, et sa racine s'obtient d'un coup par une seule résolution linéaire :
 
-$$(I - \Delta t \cdot A) \cdot \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{b}(t^{n+1})$$
+```math
+(I - \Delta t \cdot A) \cdot \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{b}(t^{n+1})
+```
 
-- **$\mathbf{f}$ non linéaire** (isothermes d'adsorption, termes de réaction, advection de Burgers…). Le résidu est une courbe, et aucune résolution linéaire unique ne tombe sur sa racine. Le remède le plus simple est la méthode de Newton, qui construit une suite d'estimations $\mathbf{u}_0, \mathbf{u}_1, \mathbf{u}_2, \dots$ qui converge vers $\mathbf{u}^{n+1}$ :
+- **$\mathbf{f}$ non linéaire** (isothermes d'adsorption, termes de réaction, advection de Burgers…). Le résidu est une courbe, et aucune résolution linéaire unique ne tombe sur sa racine. Le remède le plus simple est la méthode de Newton, qui construit une suite d'estimations $`\mathbf{u}_0, \mathbf{u}_1, \mathbf{u}_2, \dots`$ qui converge vers $\mathbf{u}^{n+1}$ :
 
-1. **Partir** d'un état connu, le précédent : $\mathbf{u}_0 = \mathbf{u}^n$.
-2. **Linéariser.** Près de l'estimation courante $\mathbf{u}_k$, remplacer $\mathbf{f}$ par sa tangente, son développement au premier ordre avec la matrice jacobienne $J = \partial \mathbf{f} / \partial \mathbf{u}$ :
+1. **Partir** d'un état connu, le précédent : $`\mathbf{u}_0 = \mathbf{u}^n`$.
+2. **Linéariser.** Près de l'estimation courante $`\mathbf{u}_k`$, remplacer $\mathbf{f}$ par sa tangente, son développement au premier ordre avec la matrice jacobienne $J = \partial \mathbf{f} / \partial \mathbf{u}$ :
 
-$$\mathbf{f}(\mathbf{u}, t^{n+1}) \approx \mathbf{f}(\mathbf{u}_k, t^{n+1}) + J(\mathbf{u}_k) \cdot (\mathbf{u} - \mathbf{u}_k)$$
+```math
+\mathbf{f}(\mathbf{u}, t^{n+1}) \approx \mathbf{f}(\mathbf{u}_k, t^{n+1}) + J(\mathbf{u}_k) \cdot (\mathbf{u} - \mathbf{u}_k)
+```
 
-   ce qui rend le résidu affine autour de $\mathbf{u}_k$ :
+   ce qui rend le résidu affine autour de $`\mathbf{u}_k`$ :
 
-$$\mathbf{R}(\mathbf{u}) \approx \mathbf{R}(\mathbf{u}_k) + (I - \Delta t \cdot J(\mathbf{u}_k)) \cdot (\mathbf{u} - \mathbf{u}_k)$$
+```math
+\mathbf{R}(\mathbf{u}) \approx \mathbf{R}(\mathbf{u}_k) + (I - \Delta t \cdot J(\mathbf{u}_k)) \cdot (\mathbf{u} - \mathbf{u}_k)
+```
 
-3. **Résoudre le cas affine.** Annuler cette approximation donne la correction $\delta\mathbf{u}_k$ par une résolution linéaire :
+3. **Résoudre le cas affine.** Annuler cette approximation donne la correction $`\delta\mathbf{u}_k`$ par une résolution linéaire :
 
-$$(I - \Delta t \cdot J(\mathbf{u}_k)) \cdot \delta\mathbf{u}_k = -\mathbf{R}(\mathbf{u}_k)$$
+```math
+(I - \Delta t \cdot J(\mathbf{u}_k)) \cdot \delta\mathbf{u}_k = -\mathbf{R}(\mathbf{u}_k)
+```
 
 4. **Mettre à jour** l'estimation :
 
-$$\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k = \mathbf{u}_k - (I - \Delta t \cdot J(\mathbf{u}_k))^{-1} \cdot \mathbf{R}(\mathbf{u}_k)$$
+```math
+\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k = \mathbf{u}_k - (I - \Delta t \cdot J(\mathbf{u}_k))^{-1} \cdot \mathbf{R}(\mathbf{u}_k)
+```
 
-5. **Tester.** Si le résidu en la nouvelle estimation est assez petit, $\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert \le \text{tol}_\text{abs} + \text{tol}_\text{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert$, le pas est terminé et $\mathbf{u}^{n+1} = \mathbf{u}_{k+1}$. Sinon, on reprend à l'étape 2 depuis $\mathbf{u}_{k+1}$, tant que le budget d'itérations le permet ; au-delà, le pas échoue plutôt que de rendre un état inexact.
+5. **Tester.** Le pas est terminé quand le résidu en la nouvelle estimation est assez petit :
+
+```math
+\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert \le \text{tol}_{abs} + \text{tol}_{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert \quad \Longrightarrow \quad \mathbf{u}^{n+1} = \mathbf{u}_{k+1}
+```
+
+   Sinon, la boucle reprend à l'étape 2 depuis la nouvelle estimation, tant que le budget d'itérations le permet ; au-delà, le pas échoue plutôt que de rendre un état inexact.
 
 Chaque correction n'est qu'approchée, parce que la tangente n'est pas la courbe ; mais près de la racine l'erreur est à peu près élevée au carré à chaque itération, et quelques itérations suffisent en général. Le cas affine est le cas particulier où la tangente est la fonction elle-même : la première correction tombe exactement sur $\mathbf{u}^{n+1}$.
 
@@ -292,9 +344,9 @@ Chaque terme de la formulation a un propriétaire dans le crate :
 |---|---|
 | Maillage, nœuds, $\Delta x$ | `Mesh` (`UniformGrid1D` aujourd'hui), jamais exposé sous forme de `dx`/`nx` dans l'API publique (INV-1) |
 | État $\mathbf{u}$ | `ContextValue::ScalarField` (une valeur par nœud) ou `ContextValue::VectorField` (plusieurs composantes par nœud) |
-| $(\nabla \cdot F)_i$ sous forme de flux | un `FluxDivergenceOperator` (volumes finis, WENO, limiteurs), présenté comme un modèle par `DiscretizedModel` |
+| $`(\nabla \cdot F)_i`$ sous forme de flux | un `FluxDivergenceOperator` (volumes finis, WENO, limiteurs), présenté comme un modèle par `DiscretizedModel` |
 | Dérivées utilisées dans un modèle | un `DiscreteOperator` (différences finies), atteint par un `ContextCalculator` comme `FDGradientCalculator` ou `FDLaplacianCalculator` |
-| $S_i$ et le reste de $\mathbf{f}$ | `PhysicalModel::compute_physics`, qui renvoie $d\mathbf{u}/dt$ ; plusieurs contributions s'additionnent par `CompositeModel` |
+| $`S_i`$ et le reste de $\mathbf{f}$ | `PhysicalModel::compute_physics`, qui renvoie $d\mathbf{u}/dt$ ; plusieurs contributions s'additionnent par `CompositeModel` |
 | Conditions aux limites | des implémentations de `BoundaryCondition` attachées au `Domain` |
 | Intégrateur temporel | un `Solver` (et `SteppableSolver` pour un pas isolé) : explicite, implicite ou composé |
 | Newton et systèmes linéaires | internes aux solveurs implicites, réglés par leurs builders |
