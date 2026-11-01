@@ -53,7 +53,42 @@ An *implicit* step evaluates $\mathbf{f}$ at the unknown state, for example Back
 
 $$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})$$
 
-The unknown $\mathbf{u}^{n+1}$ now appears on both sides: each step requires solving a system of $N$ algebraic equations, nonlinear as soon as $\mathbf{f}$ is. That system is solved by Newton's method, and each Newton iteration solves a linear system.
+The unknown $\mathbf{u}^{n+1}$ now appears on both sides. Moving everything to one side gives the equation each step has to solve, written as a *residual* that must vanish:
+
+$$\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{u}^{n+1} - \mathbf{u}^n - \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1}) = \mathbf{0}$$
+
+How hard that is depends on the shape of $\mathbf{f}$:
+
+- **$\mathbf{f}$ affine in $\mathbf{u}$** (first order: $\mathbf{f}(\mathbf{u}, t) = A \cdot \mathbf{u} + \mathbf{b}(t)$, with a constant matrix $A$, as for linear diffusion). The residual is then affine too, a straight line in one dimension, and its root is found in one go by a single linear solve:
+
+$$(I - \Delta t \cdot A) \cdot \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{b}(t^{n+1})$$
+
+- **$\mathbf{f}$ nonlinear** (adsorption isotherms, reaction terms, Burgers' advection…). The residual is a curve, and no single linear solve lands on its root. The simplest remedy is Newton's method: replace $\mathbf{f}$ by its tangent at the current estimate $\mathbf{u}_k$ of $\mathbf{u}^{n+1}$, that is its first-order expansion with the Jacobian matrix $J = \partial \mathbf{f} / \partial \mathbf{u}$,
+
+$$\mathbf{f}(\mathbf{u}, t) \approx \mathbf{f}(\mathbf{u}_k, t) + J(\mathbf{u}_k) \cdot (\mathbf{u} - \mathbf{u}_k)$$
+
+which brings back the affine case for the correction $\delta\mathbf{u} = \mathbf{u}_{k+1} - \mathbf{u}_k$:
+
+$$(I - \Delta t \cdot J(\mathbf{u}_k)) \cdot \delta\mathbf{u} = -\mathbf{R}(\mathbf{u}_k)$$
+
+Each correction is only approximate, so it is repeated from the new estimate until the residual is small enough, within an iteration budget. The affine case is the special case where the tangent is the function itself and the first correction is already exact.
+
+```mermaid
+flowchart TD
+    A["Implicit step: R(u_n+1) = 0"] --> B{"f affine in u?"}
+    B -->|"yes: R is a straight line"| C["One linear solve
+exact root"]
+    B -->|"no: R is a curve"| D["Tangent of f at the estimate u_k
+(Jacobian J)"]
+    D --> E["Linear solve for the correction δu"]
+    E --> F["u_k+1 = u_k + δu"]
+    F --> G{"Residual small enough?"}
+    G -->|yes| H["u_next = u_k+1"]
+    G -->|"no, budget left"| D
+    G -->|"no, budget exhausted"| I["NewtonNotConverged"]
+```
+
+oxiflow does not ask the model whether $\mathbf{f}$ is affine: it always runs the Newton loop, and on an affine $\mathbf{f}$ the first correction already satisfies the stopping criterion. [Solving machinery](Solving-machinery#English) details the loop, its stopping criteria and the linear solve.
 
 **Two sources of error.** The computed solution differs from the exact one by a spatial error, of order $\Delta x^p$ for a scheme of order $p$, and a temporal error, of order $\Delta t^q$ for an integrator of order $q$. The larger of the two dominates. Stability is a separate requirement: an explicit step is only stable for $\Delta t$ below a limit set by the fastest dynamics of $\mathbf{f}$ (the Courant–Friedrichs–Lewy condition for transport, a $\Delta x^2$ limit for diffusion), while the implicit integrators of oxiflow are stable for any $\Delta t$ on decaying problems. [Temporal integration](Temporal-integration#English) develops both notions.
 
@@ -186,7 +221,42 @@ Un pas *implicite* évalue $\mathbf{f}$ en l'état inconnu, par exemple Euler im
 
 $$\mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})$$
 
-L'inconnue $\mathbf{u}^{n+1}$ apparaît alors des deux côtés : chaque pas demande de résoudre un système de $N$ équations algébriques, non linéaire dès que $\mathbf{f}$ l'est. Ce système est résolu par la méthode de Newton, et chaque itération de Newton résout un système linéaire.
+L'inconnue $\mathbf{u}^{n+1}$ apparaît alors des deux côtés. En passant tout du même côté, on obtient l'équation que chaque pas doit résoudre, écrite comme un *résidu* qui doit s'annuler :
+
+$$\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{u}^{n+1} - \mathbf{u}^n - \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1}) = \mathbf{0}$$
+
+La difficulté dépend de la forme de $\mathbf{f}$ :
+
+- **$\mathbf{f}$ affine en $\mathbf{u}$** (ordre un : $\mathbf{f}(\mathbf{u}, t) = A \cdot \mathbf{u} + \mathbf{b}(t)$, avec une matrice $A$ constante, comme pour la diffusion linéaire). Le résidu est alors affine lui aussi, une droite en dimension un, et sa racine s'obtient d'un coup par une seule résolution linéaire :
+
+$$(I - \Delta t \cdot A) \cdot \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{b}(t^{n+1})$$
+
+- **$\mathbf{f}$ non linéaire** (isothermes d'adsorption, termes de réaction, advection de Burgers…). Le résidu est une courbe, et aucune résolution linéaire unique ne tombe sur sa racine. Le remède le plus simple est la méthode de Newton : remplacer $\mathbf{f}$ par sa tangente en l'estimation courante $\mathbf{u}_k$ de $\mathbf{u}^{n+1}$, c'est-à-dire son développement au premier ordre avec la matrice jacobienne $J = \partial \mathbf{f} / \partial \mathbf{u}$,
+
+$$\mathbf{f}(\mathbf{u}, t) \approx \mathbf{f}(\mathbf{u}_k, t) + J(\mathbf{u}_k) \cdot (\mathbf{u} - \mathbf{u}_k)$$
+
+ce qui ramène au cas affine pour la correction $\delta\mathbf{u} = \mathbf{u}_{k+1} - \mathbf{u}_k$ :
+
+$$(I - \Delta t \cdot J(\mathbf{u}_k)) \cdot \delta\mathbf{u} = -\mathbf{R}(\mathbf{u}_k)$$
+
+Chaque correction n'est qu'approchée : on la répète depuis la nouvelle estimation jusqu'à ce que le résidu soit assez petit, dans un budget d'itérations. Le cas affine est le cas particulier où la tangente est la fonction elle-même : la première correction est déjà exacte.
+
+```mermaid
+flowchart TD
+    A["Pas implicite : R(u_n+1) = 0"] --> B{"f affine en u ?"}
+    B -->|"oui : R est une droite"| C["Une résolution linéaire
+racine exacte"]
+    B -->|"non : R est une courbe"| D["Tangente de f en l'estimation u_k
+(jacobien J)"]
+    D --> E["Résolution linéaire de la correction δu"]
+    E --> F["u_k+1 = u_k + δu"]
+    F --> G{"Résidu assez petit ?"}
+    G -->|oui| H["u suivant = u_k+1"]
+    G -->|"non, budget restant"| D
+    G -->|"non, budget épuisé"| I["NewtonNotConverged"]
+```
+
+oxiflow ne demande pas au modèle si $\mathbf{f}$ est affine : il exécute toujours la boucle de Newton, et sur un $\mathbf{f}$ affine la première correction satisfait déjà le critère d'arrêt. [Machinerie de résolution](Solving-machinery#French) détaille la boucle, ses critères d'arrêt et la résolution linéaire.
 
 **Deux sources d'erreur.** La solution calculée s'écarte de la solution exacte d'une erreur spatiale, d'ordre $\Delta x^p$ pour un schéma d'ordre $p$, et d'une erreur temporelle, d'ordre $\Delta t^q$ pour un intégrateur d'ordre $q$. La plus grande des deux domine. La stabilité est une exigence distincte : un pas explicite n'est stable que pour un $\Delta t$ inférieur à une limite fixée par la dynamique la plus rapide de $\mathbf{f}$ (condition de Courant–Friedrichs–Lewy pour le transport, limite en $\Delta x^2$ pour la diffusion), alors que les intégrateurs implicites d'oxiflow sont stables pour tout $\Delta t$ sur les problèmes qui décroissent. [Intégration temporelle](Temporal-integration#French) développe ces deux notions.
 
