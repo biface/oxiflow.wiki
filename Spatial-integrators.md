@@ -269,7 +269,7 @@ A flux scheme on $n$ cells needs neighbours beyond the first and last cells. `Fl
 | `Truncation` | each edge cell takes the value computed for the nearest cell with a full stencil | lost at the two outer faces ([DD-042](https://github.com/biface/oxiflow/issues/100)) | 3 cells (finite volumes, WENO3, limiter), 5 (WENO5) |
 | `GhostCell(left, right)` | the missing neighbours come from `ghost_value()` of the boundary conditions of the domain | depends on the condition | as `Truncation` |
 
-`GhostCell` is the only variant tied to the physics of the boundary. A condition that does not provide `ghost_value()` makes `apply()` fail with `PreconditionFailed`; no generic substitute is computed. Among the conditions of the crate, `InjectionInlet` provides one today.
+`GhostCell` is the only variant tied to the physics of the boundary. A condition that does not provide `ghost_value()` makes `apply()` fail with `PreconditionFailed`; no generic substitute is computed. Among the conditions of the crate, `InjectionInlet` provides one today ([Boundary conditions](Boundary-conditions#the-two-ways-of-closing-a-boundary)).
 
 ```mermaid
 flowchart LR
@@ -356,6 +356,7 @@ Numerical blow-up from a step that is too large for the integrator is not detect
 - [Numerical integrators](Numerical-integrators#English) — the method of lines and how the three choices fit together
 - [Temporal integration](Temporal-integration#English) — order, stability and the Courant–Friedrichs–Lewy condition on the time side
 - [Implicit solvers](Implicit-solvers#English) and [Solving machinery](Solving-machinery#English) — how the bandwidth of a scheme is used
+- [Boundary conditions](Boundary-conditions#English) — the conditions behind `FluxBoundary::GhostCell`
 - [Architecture](Architecture#spatial-discretization-operators--inv-2) — the INV-2 invariant
 - [Dispatch abaques](Dispatch-abaques#English) — when the parallel loops pay off
 
@@ -632,7 +633,7 @@ Un schéma de flux sur $n$ cellules a besoin de voisins au-delà de la première
 | `Truncation` | chaque cellule d'extrémité prend la valeur calculée pour la cellule la plus proche dotée d'un stencil complet | perdue aux deux faces extérieures ([DD-042](https://github.com/biface/oxiflow/issues/100)) | 3 cellules (volumes finis, WENO3, limiteur), 5 (WENO5) |
 | `GhostCell(left, right)` | les voisins manquants viennent de `ghost_value()` des conditions aux limites du domaine | dépend de la condition | comme `Truncation` |
 
-`GhostCell` est la seule variante liée à la physique du bord. Une condition qui ne fournit pas `ghost_value()` fait échouer `apply()` avec `PreconditionFailed` ; aucun substitut générique n'est calculé. Parmi les conditions du crate, `InjectionInlet` en fournit une aujourd'hui.
+`GhostCell` est la seule variante liée à la physique du bord. Une condition qui ne fournit pas `ghost_value()` fait échouer `apply()` avec `PreconditionFailed` ; aucun substitut générique n'est calculé. Parmi les conditions du crate, `InjectionInlet` en fournit une aujourd'hui ([Conditions aux limites](Boundary-conditions#les-deux-façons-de-fermer-un-bord)).
 
 ```mermaid
 flowchart LR
@@ -719,5 +720,6 @@ Une explosion numérique due à un pas trop grand pour l'intégrateur n'est pas 
 - [Intégration et solveurs numériques](Numerical-integrators#French) — la méthode des lignes et l'articulation des trois choix
 - [Intégration temporelle](Temporal-integration#French) — ordre, stabilité et condition de Courant–Friedrichs–Lewy côté temps
 - [Solveurs implicites](Implicit-solvers#French) et [Machinerie de résolution](Solving-machinery#French) — comment la largeur de bande d'un schéma est exploitée
+- [Conditions aux limites](Boundary-conditions#French) — les conditions derrière `FluxBoundary::GhostCell`
 - [Architecture](Architecture#opérateurs-de-discrétisation-spatiale--inv-2) — l'invariant INV-2
 - [Abaques de dispatch](Dispatch-abaques#French) — quand les boucles parallèles deviennent rentables

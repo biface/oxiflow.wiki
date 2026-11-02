@@ -13,6 +13,7 @@
   - [Implicit solvers](Implicit-solvers#English)
   - [Solving machinery](Solving-machinery#English)
 - [Spatial integrators](Spatial-integrators#English)
+- [Boundary conditions](Boundary-conditions#English)
 
 **Performance**
 - [Dispatch abaques](Dispatch-abaques#English)
@@ -34,6 +35,7 @@
   - [Solveurs implicites](Implicit-solvers#French)
   - [Machinerie de résolution](Solving-machinery#French)
 - [Intégrateurs spatiaux](Spatial-integrators#French)
+- [Conditions aux limites](Boundary-conditions#French)
 
 **Performance**
 - [Abaques de dispatch](Dispatch-abaques#French)
