@@ -47,7 +47,15 @@ where $`(\nabla \cdot F)_i`$ is the discrete approximation of the flux divergenc
 
 **Initial value problem.** Together with an initial state $`\mathbf{u}(t_0) = \mathbf{u}_0`$, this is an initial value problem (a Cauchy problem). A time integrator replaces $\mathbf{u}(t)$ by a sequence $\mathbf{u}^n \approx \mathbf{u}(t^n)$, with $t^{n+1} = t^n + \Delta t$, computed one step at a time.
 
-**Explicit and implicit steps.** An *explicit* step computes $\mathbf{u}^{n+1}$ directly from known states, for example Forward Euler:
+**Approximating the time derivative.** Over one step, the derivative is replaced by the difference quotient between two successive states:
+
+```math
+\frac{d\mathbf{u}}{dt} \approx \frac{\Delta \mathbf{u}}{\Delta t} = \frac{\mathbf{u}^{n+1} - \mathbf{u}^n}{\Delta t}
+```
+
+so that the system becomes $`\Delta \mathbf{u} / \Delta t = \mathbf{f}(\mathbf{u}, t)`$. One question remains open: at which state, and at which instant, is $\mathbf{f}$ evaluated over the step? The two simplest answers give the two families of integrators.
+
+**Explicit and implicit steps.** An *explicit* step evaluates $\mathbf{f}$ at the known state $\mathbf{u}^n$ and computes $\mathbf{u}^{n+1}$ directly, for example Forward Euler:
 
 ```math
 \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^n, t^n)
@@ -55,80 +63,31 @@ where $`(\nabla \cdot F)_i`$ is the discrete approximation of the flux divergenc
 
 $\mathbf{f}$ is a rate of change (units of $u$ per unit of time), so the product $\Delta t \cdot \mathbf{f}$ is an increment with the units of $u$: the step adds to $\mathbf{u}^n$ the slope at the start of the step multiplied by the step length.
 
-An *implicit* step evaluates $\mathbf{f}$ at the unknown state, for example Backward Euler:
+An *implicit* step evaluates $\mathbf{f}$ at the unknown state $\mathbf{u}^{n+1}$, for example Backward Euler:
 
 ```math
 \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})
 ```
 
-The unknown $\mathbf{u}^{n+1}$ now appears on both sides. Moving everything to one side gives the equation each step has to solve, written as a *residual* that must vanish:
+The unknown $\mathbf{u}^{n+1}$ now appears on both sides: each step requires solving a system of $N$ algebraic equations, nonlinear as soon as $\mathbf{f}$ is. Implicit methods pay that price for their stability on stiff problems. [Implicit solvers](Implicit-solvers#English) explains how the step is written as a residual to cancel and solved by Newton's method; [Solving machinery](Solving-machinery#English) details how oxiflow carries out that resolution.
+
+**Accuracy.** The computed solution differs from the exact one by a spatial error, of order $\Delta x^p$ for a scheme of order $p$, and a temporal error, of order $\Delta t^q$ for an integrator of order $q$. The larger of the two dominates.
+
+**Stability.** Accuracy says how large the error of one step is; stability says what happens to errors over many steps. Every step starts from a state that is already slightly wrong (rounding, earlier steps). A method is **stable** if it does not amplify those errors from one step to the next; an unstable method amplifies them a little at every step, and after enough steps they swamp the solution, which ends up oscillating and exploding even though the exact solution is perfectly calm.
+
+The simplest example shows the mechanism. Take a quantity that decays, $u' = -\lambda \cdot u$ with $\lambda > 0$, whose exact solution goes smoothly to zero. One Forward Euler step multiplies the solution by a fixed factor:
 
 ```math
-\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{u}^{n+1} - \mathbf{u}^n - \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1}) = \mathbf{0}
+u^{n+1} = u^n - \Delta t \cdot \lambda \cdot u^n = (1 - \lambda \cdot \Delta t) \cdot u^n
 ```
 
-How hard that is depends on the shape of $\mathbf{f}$:
-
-- **$\mathbf{f}$ affine in $\mathbf{u}$** (first order: $\mathbf{f}(\mathbf{u}, t) = A \cdot \mathbf{u} + \mathbf{b}(t)$, with a constant matrix $A$, as for linear diffusion). The residual is then affine too, a straight line in one dimension, and its root is found in one go by a single linear solve:
+As long as $\lambda \cdot \Delta t < 2$, that factor is smaller than 1 in magnitude and the numerical solution decays like the exact one. Beyond, it is larger than 1: the solution changes sign and grows at every step. The step size is limited by the speed of the decay, whatever the accuracy wanted. One Backward Euler step instead gives
 
 ```math
-(I - \Delta t \cdot A) \cdot \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{b}(t^{n+1})
+u^{n+1} = u^n - \Delta t \cdot \lambda \cdot u^{n+1} \quad \Longrightarrow \quad u^{n+1} = \frac{u^n}{1 + \lambda \cdot \Delta t}
 ```
 
-- **$\mathbf{f}$ nonlinear** (adsorption isotherms, reaction terms, Burgers' advection…). The residual is a curve, and no single linear solve lands on its root. The simplest remedy is Newton's method, which builds a sequence of estimates $`\mathbf{u}_0, \mathbf{u}_1, \mathbf{u}_2, \dots`$ converging to $\mathbf{u}^{n+1}$:
-
-1. **Start** from a known state, the previous one: $`\mathbf{u}_0 = \mathbf{u}^n`$.
-2. **Linearise.** Near the current estimate $`\mathbf{u}_k`$, replace $\mathbf{f}$ by its tangent, its first-order expansion with the Jacobian matrix $J = \partial \mathbf{f} / \partial \mathbf{u}$:
-
-```math
-\mathbf{f}(\mathbf{u}, t^{n+1}) \approx \mathbf{f}(\mathbf{u}_k, t^{n+1}) + J(\mathbf{u}_k) \cdot (\mathbf{u} - \mathbf{u}_k)
-```
-
-   so that the residual becomes affine around $`\mathbf{u}_k`$:
-
-```math
-\mathbf{R}(\mathbf{u}) \approx \mathbf{R}(\mathbf{u}_k) + (I - \Delta t \cdot J(\mathbf{u}_k)) \cdot (\mathbf{u} - \mathbf{u}_k)
-```
-
-3. **Solve the affine case.** Setting this approximation to zero gives the correction $`\delta\mathbf{u}_k`$ by one linear solve:
-
-```math
-(I - \Delta t \cdot J(\mathbf{u}_k)) \cdot \delta\mathbf{u}_k = -\mathbf{R}(\mathbf{u}_k)
-```
-
-4. **Update** the estimate:
-
-```math
-\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k = \mathbf{u}_k - (I - \Delta t \cdot J(\mathbf{u}_k))^{-1} \cdot \mathbf{R}(\mathbf{u}_k)
-```
-
-5. **Test.** The step is done when the residual at the new estimate is small enough:
-
-```math
-\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert \le \text{tol}_{abs} + \text{tol}_{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert \quad \Longrightarrow \quad \mathbf{u}^{n+1} = \mathbf{u}_{k+1}
-```
-
-   Otherwise the loop goes back to step 2 from the new estimate, as long as the iteration budget allows; past it, the step fails rather than return an inaccurate state.
-
-Each correction is only approximate because the tangent is not the curve, but near the root the error is roughly squared at every iteration, so a few iterations usually suffice. The affine case is the special case where the tangent is the function itself: the first correction lands exactly on $\mathbf{u}^{n+1}$.
-
-```mermaid
-flowchart TD
-    A["Implicit step: R(u_n+1) = 0"] --> B{"f affine in u?"}
-    B -->|"yes: R is a straight line"| C["One linear solve\nu_n+1 exact"]
-    B -->|"no: R is a curve"| S["u_0 = u_n"]
-    S --> D["Tangent of f at u_k\n(Jacobian J)"]
-    D --> E["Linear solve for the correction δu_k"]
-    E --> F["u_k+1 = u_k + δu_k"]
-    F --> G{"Residual at u_k+1\nsmall enough?"}
-    G -->|yes| H["u_n+1 = u_k+1"]
-    G -->|"no, budget left"| D
-    G -->|"no, budget exhausted"| I["NewtonNotConverged"]
-```
-
-oxiflow does not ask the model whether $\mathbf{f}$ is affine: it always runs the Newton loop, and on an affine $\mathbf{f}$ the first correction already satisfies the stopping criterion. Its default budget is a single iteration, enough for an affine $\mathbf{f}$; a nonlinear model needs a larger budget, set with `with_max_newton_iterations`, otherwise the step stops with `NewtonNotConverged` instead of returning an unconverged state. [Solving machinery](Solving-machinery#English) details the loop, its stopping criteria and the linear solve.
-
-**Two sources of error.** The computed solution differs from the exact one by a spatial error, of order $\Delta x^p$ for a scheme of order $p$, and a temporal error, of order $\Delta t^q$ for an integrator of order $q$. The larger of the two dominates. Stability is a separate requirement: an explicit step is only stable for $\Delta t$ below a limit set by the fastest dynamics of $\mathbf{f}$ (the Courant–Friedrichs–Lewy condition for transport, a $\Delta x^2$ limit for diffusion), while the implicit integrators of oxiflow are stable for any $\Delta t$ on decaying problems. [Temporal integration](Temporal-integration#English) develops both notions.
+and the factor $`1 / (1 + \lambda \cdot \Delta t)`$ is smaller than 1 for every $\Delta t$: the implicit step is stable whatever the step size. This is, in two lines, the difference between explicit and implicit integrators: an explicit step is stable only below a $\Delta t$ set by the fastest dynamics of $\mathbf{f}$ (the Courant–Friedrichs–Lewy condition for transport, a $\Delta x^2$ limit for diffusion), while the implicit integrators of oxiflow stay stable for any $\Delta t$ on problems that decay. [Temporal integration](Temporal-integration#English) develops both notions — order, stability regions, stiffness.
 
 ## How oxiflow organises it
 
@@ -253,7 +212,15 @@ où $`(\nabla \cdot F)_i`$ est l'approximation discrète de la divergence du flu
 
 **Problème de Cauchy.** Avec un état initial $`\mathbf{u}(t_0) = \mathbf{u}_0`$, on obtient un problème à valeur initiale (problème de Cauchy). Un intégrateur temporel remplace $\mathbf{u}(t)$ par une suite $\mathbf{u}^n \approx \mathbf{u}(t^n)$, avec $t^{n+1} = t^n + \Delta t$, calculée pas à pas.
 
-**Pas explicite et pas implicite.** Un pas *explicite* calcule $\mathbf{u}^{n+1}$ directement à partir d'états connus, par exemple Euler explicite :
+**Approcher la dérivée en temps.** Sur un pas, la dérivée est remplacée par le quotient des différences entre deux états successifs :
+
+```math
+\frac{d\mathbf{u}}{dt} \approx \frac{\Delta \mathbf{u}}{\Delta t} = \frac{\mathbf{u}^{n+1} - \mathbf{u}^n}{\Delta t}
+```
+
+si bien que le système devient $`\Delta \mathbf{u} / \Delta t = \mathbf{f}(\mathbf{u}, t)`$. Une question reste ouverte : en quel état, et à quel instant, évaluer $\mathbf{f}$ sur le pas ? Les deux réponses les plus simples donnent les deux familles d'intégrateurs.
+
+**Pas explicite et pas implicite.** Un pas *explicite* évalue $\mathbf{f}$ en l'état connu $\mathbf{u}^n$ et calcule $\mathbf{u}^{n+1}$ directement, par exemple Euler explicite :
 
 ```math
 \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^n, t^n)
@@ -261,80 +228,31 @@ où $`(\nabla \cdot F)_i`$ est l'approximation discrète de la divergence du flu
 
 $\mathbf{f}$ est une vitesse de variation (unités de $u$ par unité de temps) : le produit $\Delta t \cdot \mathbf{f}$ est donc un accroissement qui a les unités de $u$. Le pas ajoute à $\mathbf{u}^n$ la pente au début du pas multipliée par la durée du pas.
 
-Un pas *implicite* évalue $\mathbf{f}$ en l'état inconnu, par exemple Euler implicite :
+Un pas *implicite* évalue $\mathbf{f}$ en l'état inconnu $\mathbf{u}^{n+1}$, par exemple Euler implicite :
 
 ```math
 \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1})
 ```
 
-L'inconnue $\mathbf{u}^{n+1}$ apparaît alors des deux côtés. En passant tout du même côté, on obtient l'équation que chaque pas doit résoudre, écrite comme un *résidu* qui doit s'annuler :
+L'inconnue $\mathbf{u}^{n+1}$ apparaît alors des deux côtés : chaque pas demande de résoudre un système de $N$ équations algébriques, non linéaire dès que $\mathbf{f}$ l'est. Les méthodes implicites paient ce prix pour leur stabilité sur les problèmes raides. [Solveurs implicites](Implicit-solvers#French) explique comment le pas s'écrit comme un résidu à annuler et se résout par la méthode de Newton ; [Machinerie de résolution](Solving-machinery#French) détaille comment oxiflow mène cette résolution.
+
+**Précision.** La solution calculée s'écarte de la solution exacte d'une erreur spatiale, d'ordre $\Delta x^p$ pour un schéma d'ordre $p$, et d'une erreur temporelle, d'ordre $\Delta t^q$ pour un intégrateur d'ordre $q$. La plus grande des deux domine.
+
+**Stabilité.** La précision dit quelle est l'erreur d'un pas ; la stabilité dit ce que deviennent les erreurs au fil des pas. Chaque pas part d'un état déjà légèrement faux (arrondis, pas précédents). Une méthode est **stable** si elle n'amplifie pas ces erreurs d'un pas au suivant ; une méthode instable les amplifie un peu à chaque pas, et au bout d'un nombre suffisant de pas elles submergent la solution, qui finit par osciller et exploser alors que la solution exacte est parfaitement calme.
+
+L'exemple le plus simple montre le mécanisme. Prenons une grandeur qui décroît, $u' = -\lambda \cdot u$ avec $\lambda > 0$, dont la solution exacte tend doucement vers zéro. Un pas d'Euler explicite multiplie la solution par un facteur fixe :
 
 ```math
-\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{u}^{n+1} - \mathbf{u}^n - \Delta t \cdot \mathbf{f}(\mathbf{u}^{n+1}, t^{n+1}) = \mathbf{0}
+u^{n+1} = u^n - \Delta t \cdot \lambda \cdot u^n = (1 - \lambda \cdot \Delta t) \cdot u^n
 ```
 
-La difficulté dépend de la forme de $\mathbf{f}$ :
-
-- **$\mathbf{f}$ affine en $\mathbf{u}$** (ordre un : $\mathbf{f}(\mathbf{u}, t) = A \cdot \mathbf{u} + \mathbf{b}(t)$, avec une matrice $A$ constante, comme pour la diffusion linéaire). Le résidu est alors affine lui aussi, une droite en dimension un, et sa racine s'obtient d'un coup par une seule résolution linéaire :
+Tant que $\lambda \cdot \Delta t < 2$, ce facteur est inférieur à 1 en module et la solution numérique décroît comme la solution exacte. Au-delà, il est supérieur à 1 : la solution change de signe et grandit à chaque pas. Le pas est limité par la vitesse de la décroissance, quelle que soit la précision voulue. Un pas d'Euler implicite donne au contraire
 
 ```math
-(I - \Delta t \cdot A) \cdot \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \mathbf{b}(t^{n+1})
+u^{n+1} = u^n - \Delta t \cdot \lambda \cdot u^{n+1} \quad \Longrightarrow \quad u^{n+1} = \frac{u^n}{1 + \lambda \cdot \Delta t}
 ```
 
-- **$\mathbf{f}$ non linéaire** (isothermes d'adsorption, termes de réaction, advection de Burgers…). Le résidu est une courbe, et aucune résolution linéaire unique ne tombe sur sa racine. Le remède le plus simple est la méthode de Newton, qui construit une suite d'estimations $`\mathbf{u}_0, \mathbf{u}_1, \mathbf{u}_2, \dots`$ qui converge vers $\mathbf{u}^{n+1}$ :
-
-1. **Partir** d'un état connu, le précédent : $`\mathbf{u}_0 = \mathbf{u}^n`$.
-2. **Linéariser.** Près de l'estimation courante $`\mathbf{u}_k`$, remplacer $\mathbf{f}$ par sa tangente, son développement au premier ordre avec la matrice jacobienne $J = \partial \mathbf{f} / \partial \mathbf{u}$ :
-
-```math
-\mathbf{f}(\mathbf{u}, t^{n+1}) \approx \mathbf{f}(\mathbf{u}_k, t^{n+1}) + J(\mathbf{u}_k) \cdot (\mathbf{u} - \mathbf{u}_k)
-```
-
-   ce qui rend le résidu affine autour de $`\mathbf{u}_k`$ :
-
-```math
-\mathbf{R}(\mathbf{u}) \approx \mathbf{R}(\mathbf{u}_k) + (I - \Delta t \cdot J(\mathbf{u}_k)) \cdot (\mathbf{u} - \mathbf{u}_k)
-```
-
-3. **Résoudre le cas affine.** Annuler cette approximation donne la correction $`\delta\mathbf{u}_k`$ par une résolution linéaire :
-
-```math
-(I - \Delta t \cdot J(\mathbf{u}_k)) \cdot \delta\mathbf{u}_k = -\mathbf{R}(\mathbf{u}_k)
-```
-
-4. **Mettre à jour** l'estimation :
-
-```math
-\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k = \mathbf{u}_k - (I - \Delta t \cdot J(\mathbf{u}_k))^{-1} \cdot \mathbf{R}(\mathbf{u}_k)
-```
-
-5. **Tester.** Le pas est terminé quand le résidu en la nouvelle estimation est assez petit :
-
-```math
-\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert \le \text{tol}_{abs} + \text{tol}_{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert \quad \Longrightarrow \quad \mathbf{u}^{n+1} = \mathbf{u}_{k+1}
-```
-
-   Sinon, la boucle reprend à l'étape 2 depuis la nouvelle estimation, tant que le budget d'itérations le permet ; au-delà, le pas échoue plutôt que de rendre un état inexact.
-
-Chaque correction n'est qu'approchée, parce que la tangente n'est pas la courbe ; mais près de la racine l'erreur est à peu près élevée au carré à chaque itération, et quelques itérations suffisent en général. Le cas affine est le cas particulier où la tangente est la fonction elle-même : la première correction tombe exactement sur $\mathbf{u}^{n+1}$.
-
-```mermaid
-flowchart TD
-    A["Pas implicite : R(u_n+1) = 0"] --> B{"f affine en u ?"}
-    B -->|"oui : R est une droite"| C["Une résolution linéaire\nu_n+1 exact"]
-    B -->|"non : R est une courbe"| S["u_0 = u_n"]
-    S --> D["Tangente de f en u_k\n(jacobien J)"]
-    D --> E["Résolution linéaire de la correction δu_k"]
-    E --> F["u_k+1 = u_k + δu_k"]
-    F --> G{"Résidu en u_k+1\nassez petit ?"}
-    G -->|oui| H["u_n+1 = u_k+1"]
-    G -->|"non, budget restant"| D
-    G -->|"non, budget épuisé"| I["NewtonNotConverged"]
-```
-
-oxiflow ne demande pas au modèle si $\mathbf{f}$ est affine : il exécute toujours la boucle de Newton, et sur un $\mathbf{f}$ affine la première correction satisfait déjà le critère d'arrêt. Son budget par défaut est d'une seule itération, ce qui suffit pour un $\mathbf{f}$ affine ; un modèle non linéaire demande un budget plus grand, réglé par `with_max_newton_iterations`, faute de quoi le pas s'arrête sur `NewtonNotConverged` au lieu de rendre un état non convergé. [Machinerie de résolution](Solving-machinery#French) détaille la boucle, ses critères d'arrêt et la résolution linéaire.
-
-**Deux sources d'erreur.** La solution calculée s'écarte de la solution exacte d'une erreur spatiale, d'ordre $\Delta x^p$ pour un schéma d'ordre $p$, et d'une erreur temporelle, d'ordre $\Delta t^q$ pour un intégrateur d'ordre $q$. La plus grande des deux domine. La stabilité est une exigence distincte : un pas explicite n'est stable que pour un $\Delta t$ inférieur à une limite fixée par la dynamique la plus rapide de $\mathbf{f}$ (condition de Courant–Friedrichs–Lewy pour le transport, limite en $\Delta x^2$ pour la diffusion), alors que les intégrateurs implicites d'oxiflow sont stables pour tout $\Delta t$ sur les problèmes qui décroissent. [Intégration temporelle](Temporal-integration#French) développe ces deux notions.
+et le facteur $`1 / (1 + \lambda \cdot \Delta t)`$ est inférieur à 1 pour tout $\Delta t$ : le pas implicite est stable quel que soit le pas. C'est, en deux lignes, la différence entre intégrateurs explicites et implicites : un pas explicite n'est stable que sous un $\Delta t$ fixé par la dynamique la plus rapide de $\mathbf{f}$ (condition de Courant–Friedrichs–Lewy pour le transport, limite en $\Delta x^2$ pour la diffusion), alors que les intégrateurs implicites d'oxiflow restent stables pour tout $\Delta t$ sur les problèmes qui décroissent. [Intégration temporelle](Temporal-integration#French) développe ces notions — ordre, régions de stabilité, raideur.
 
 ## Comment oxiflow l'organise
 

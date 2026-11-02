@@ -3,168 +3,246 @@
 
 🇬🇧 English | [🇫🇷 Français](#French)
 
-This page covers the machinery that resolves the algebraic system a single **implicit** time step produces — orthogonal to *how time advances* ([Temporal integration](Temporal-integration)) and to *how space is discretised* ([Spatial integrators](Spatial-integrators)). The resolution chain for one implicit step is:
+[Implicit solvers](Implicit-solvers#English) writes each implicit step as a residual to cancel, $`\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{0}`$, and solves it with Newton's method. This page looks inside that resolution: what one Newton iteration actually computes, what it costs, how oxiflow decides to stop, and how the cost is brought down. It applies identically to Backward Euler, Crank–Nicolson and BDF2.
 
-```
-implicit time step → Newton iteration → linear solve (dense or sparse)
-```
-
-Both topics below exist purely at that third, HOW-only layer: neither has a `IntegratorKind` variant of its own, and neither is ever invoked outside an implicit solver's step.
-
-## Documents
-
-- [Newton iteration](#newton-iteration)
-- [Dense/sparse linear dispatch](#densesparse-linear-dispatch)
-
----
-
-<a name="newton-iteration"></a>
-## Newton iteration
-
-### Narrative
-
-`BackwardEulerSolver`, `CrankNicolsonSolver`, and `BDF2Solver` each reduce their implicit step to the same shape: find `u` solving `g(u) = 0`, where `g` folds in everything already known (the previous state(s), the step size, the `θ`/BDF2 weighting) alongside the still-unknown `f(u) = compute_physics(u)`. Before v0.7.0 (DD-044), every implicit step performed exactly **one** correction with a frozen Jacobian — exact when `f` is affine in `u`, only a first-order approximation otherwise, with no way to know which case applied. `solver::methods::newton` replaces that single correction with a genuinely iterated loop, shared identically by all three integrators.
-
-### Formulation
-
-Every consumer's implicit equation reduces to:
-
-$$g(u) = \alpha (u - u^{*}) - c \cdot f(u)$$
-
-where $u^{*}$ folds in every term that does not depend on the unknown $u$, computed once by the caller before the loop starts:
-
-| Integrator | $\alpha$ | $c$ | $u^{*}$ |
-|---|---|---|---|
-| Backward Euler ($\theta=1$) / Crank-Nicolson ($\theta=0.5$) | $1$ | $\theta\,\Delta t$ | $u^n + \Delta t(1-\theta)f(u^n)$ |
-| BDF2 | $3/2$ | $\Delta t$ | $\dfrac{4u^n - u^{n-1}}{3}$ |
-
-Each Newton iterate applies a linearised correction:
-
-$$\left[\alpha I - c\,J_f\right]\,\delta u = -g(u), \qquad u \leftarrow u + \delta u$$
-
-with $J_f = \partial f/\partial u$ (from `finite_difference_jacobian` or its banded equivalent). Convergence is tested, after each correction, against one of three criteria (`NewtonConvergence`):
-
-- **`ResidualOnly`**: $\lVert g(u)\rVert < \text{tol}_\text{abs} + \text{tol}_\text{rel}\lVert u\rVert$ — cheapest, since $f(u)$ is already evaluated to build the next correction.
-- **`CombinedOr`**: residual **or** correction norm $\lVert\delta u\rVert$ satisfies the tolerance.
-- **`CombinedAnd`**: both must — the strictest.
-
-**What `tol_abs`/`tol_rel` are for.** These two numbers are not free-floating configuration knobs — they serve two purposes at once: an **exit criterion**, so the loop stops instead of iterating uselessly once a correction no longer changes anything that matters; and a **numerical-coherence gauge**, so that "no longer changes anything that matters" is judged against the physical model actually being resolved, not against an arbitrary constant.
-
-The split explains why there are two terms, not one. `tol_rel * ||u||` scales the criterion to the magnitude of the state itself — a criterion tested against a fixed absolute number alone would demand the same precision whether `u` sits around `1` or around `10⁶`, which is meaningless: what matters is precision *relative to the quantity being solved for*. `tol_abs` alone exists for the opposite edge case — when `u` itself sits near zero, a purely relative criterion (`tol_rel * ||u||` collapsing toward zero) would either never be satisfied or would demand an arbitrarily tiny absolute correction that the surrounding computation cannot actually deliver. Together, `tol_abs + tol_rel * ||u||` keeps the stopping point numerically meaningful across the whole range of `u` the physical model can produce.
-
-That last point — what the surrounding computation can actually deliver — is also why the same pair cannot simply be tightened without limit: `finite_difference_jacobian`'s central-difference perturbation floors the achievable precision (catastrophic cancellation on stiff affine problems, `λ = 1e4` in the regression tests), so an unreasonably tight `tol_abs` would make the loop chase a correction the Jacobian itself cannot resolve accurately enough to produce — exhausting `max_iterations` on floating-point noise rather than converging. This is exactly why `stiff_jacobian_convergence()` exists as a separate, explicitly named tolerance pair rather than tightening the general-purpose default.
-
-In practice, the pair is set in one of three ways, in order of precedence:
-
-1. **Explicit, via the builder** — `solver.with_newton_convergence(NewtonConvergence::CombinedOr { tol_abs, tol_rel })`. Whatever the caller passes is used verbatim; nothing here is inferred from the problem.
-2. **`NewtonConvergence::default()`** — `ResidualOnly { tol_abs: 1e-8, tol_rel: 1e-6 }`, used when a solver is built via the generic Newton-loop path with no explicit convergence call. A reasonable starting point, not tuned to any specific problem.
-3. **`stiff_jacobian_convergence()`** — `ResidualOnly { tol_abs: 1e-5, tol_rel: 1e-6 }`, used internally by `theta_method_step`/`bdf2_step` and by the implicit solvers' own zero-config constructors (`BackwardEulerSolver::new()` and siblings, with no builder calls at all) — the looser `tol_abs` matching the precision floor described above. `NewtonConvergence::default()` is left untouched at its stricter value for callers who configure the loop explicitly; only the zero-config path substitutes this looser, explicitly named tolerance.
-
-### Flow
-
-```mermaid
-flowchart TD
-    A["u ← u₀, evaluate f(u), J_f(u)"] --> B["residual g(u)"]
-    B --> C["linear_correction:\n(αI − cJ_f)δu = −g(u)"]
-    C --> D["u ← u + δu"]
-    D --> E{"converged?\n(NewtonConvergence)"}
-    E -->|yes| F["return u"]
-    E -->|no, iterations left| G{"JacobianStrategy"}
-    G -->|ModifiedFrozen| B
-    G -->|FullNewton| H["re-evaluate J_f(u)"] --> B
-    G -->|StagnationCheck, stagnating| H
-    G -->|StagnationCheck, not stagnating| B
-    E -->|no, budget exhausted| I["OxiflowError::NewtonNotConverged"]
-```
-
-![Newton-Raphson tangent-line convergence](newton-iteration.svg)
-
-### Convergence behaviour
-
-Three Jacobian refresh strategies (`JacobianStrategy`) trade robustness against cost:
-
-- **`ModifiedFrozen`** (default) — Jacobian evaluated once, at the initial guess, reused for every correction. Matches the pre-DD-044 behaviour as a special case, not a separate code path.
-- **`FullNewton`** — re-evaluated at every iterate. Most robust on strongly nonlinear problems (quadratic local convergence), at the cost of one Jacobian evaluation per iteration.
-- **`ModifiedWithStagnationCheck { stagnation_ratio }`** — reuses the frozen Jacobian while the residual shrinks acceptably; refreshes only once `residual_norm_k / residual_norm_{k-1} > stagnation_ratio`.
-
-For an affine `f`, a single `ModifiedFrozen` correction is already exact (up to floating-point rounding) — the loop's post-correction residual sits at machine precision and passes any reasonable tolerance on the first pass. This is never special-cased in the code: affine-ness is inferred for free from the residual itself, not tracked as a property of the model (which would leak a WHAT-side fact into the HOW-side loop).
-
-### Divergence behaviour
-
-If `max_iterations` is exhausted without satisfying `params.convergence`, `solve` returns `OxiflowError::NewtonNotConverged { iterations, residual }` rather than silently returning a first-order-accurate value. This is a deliberate behavioural change from the pre-DD-044 single-correction path, which never checked convergence and so could never fail this way: calling the new loop with the historical defaults (`max_iterations = 1`, `ModifiedFrozen`) reproduces the exact same numeric result on every affine regression case, but now surfaces an explicit error instead of a silent approximation on a genuinely nonlinear model. The fix for a caller hitting this is to widen `max_iterations` or relax the tolerance — not to suppress the error.
-
-### Algorithmic cost
-
-Per iteration: one $f(u)$ evaluation (always), one linear solve (always, dense or sparse per the [dispatch below](#densesparse-linear-dispatch)), and a Jacobian evaluation *only* when the strategy calls for it. `FullNewton` pays a full Jacobian assembly every iteration — for `finite_difference_jacobian`, that is $O(n)$ perturbation evaluations for a dense $n\times n$ system, or bandwidth-limited for the sparse path. `ModifiedFrozen` pays that cost exactly once, trading iteration count (more iterations to reach the same tolerance on a nonlinear problem) for per-iteration cost. `ModifiedWithStagnationCheck` sits between the two, paying the refresh only when progress actually slows.
-
-### oxiflow abstraction layer
-
-`solver::methods::newton` knows nothing about `Domain`, `ContextCalculator`, `Mesh`, or `faer` — `solve` is parameterised over caller-supplied closures for $f(u)$ and $J_f$, and over `&dyn LinearSolver` for the correction step, which is exactly what keeps it agnostic to the dense/sparse choice below. `residual`/`linear_correction`/`solve` are `pub(crate)` — never called directly by user code. The public surface is `NewtonConvergence`, `JacobianStrategy`, and the three builders exposed on every implicit solver:
-
-```rust
-solver
-    .with_newton_convergence(NewtonConvergence::CombinedOr { tol_abs: 1e-8, tol_rel: 1e-6 })
-    .with_jacobian_strategy(JacobianStrategy::ModifiedWithStagnationCheck { stagnation_ratio: 0.9 })
-    .with_max_newton_iterations(20);
-```
-
-Reached, at the integrator level, via `theta_method_step_newton` (Backward Euler/Crank-Nicolson) and `bdf2_step_newton` (BDF2) — `BDF2Solver`'s startup/bootstrap step is the one exception, unconditionally using the older non-configurable `theta_method_step` path.
+- [The subject and its vocabulary](#the-subject-and-its-vocabulary)
+- [Anatomy of one Newton iteration](#anatomy-of-one-newton-iteration)
+- [Deciding when to stop](#deciding-when-to-stop)
+- [The Jacobian and how it is computed](#the-jacobian-and-how-it-is-computed)
+- [Recompute the Jacobian or keep it?](#recompute-the-jacobian-or-keep-it)
+- [Exploiting the band structure](#exploiting-the-band-structure)
+- [How oxiflow runs the loop](#how-oxiflow-runs-the-loop)
+- [Dense or banded system](#dense-or-banded-system)
+- [Computing the Jacobian in parallel](#computing-the-jacobian-in-parallel)
+- [Where the settings come from](#where-the-settings-come-from)
+- [When Newton does not converge](#when-newton-does-not-converge)
 
 ---
 
-<a name="densesparse-linear-dispatch"></a>
-## Dense/sparse linear dispatch
+## The subject and its vocabulary
 
-### Narrative
+All three implicit integrators lead, at each step, to the same equation (see [Implicit solvers](Implicit-solvers#English)):
 
-Every Newton correction — and every pre-DD-044 single correction — ends in the same place: a linear system to solve. Two backends exist behind one choice, made explicitly by the caller, never inferred from problem size on its own: `LinearSolver` (dense, `nalgebra` LU — the default, appropriate for the small systems implicit integrators produce before large discretisations) and `SparseLinearSolver` (sparse, `faer` LU, arriving with DD-043 for the large banded systems a fine spatial mesh eventually produces). They are siblings, not one extending the other — `faer`'s sparse column matrix is structurally incompatible with `nalgebra::DMatrix` without a conversion that would erase the memory benefit sparsity exists to provide in the first place (the same non-inheritance posture as `FluxDivergenceOperator`/`DiscreteOperator`).
-
-Selection is wired through three builders on `BackwardEulerSolver`/`CrankNicolsonSolver`:
-
-```rust
-solver
-    .with_sparse_solver(Box::new(FaerSparseSolver))
-    .with_jacobian_bandwidth(scheme.stencil_radius()) // from the spatial scheme, DD-039
-    .with_sparse_threshold(100);                      // default
+```math
+\mathbf{R}(\mathbf{u}) = \alpha \cdot (\mathbf{u} - \mathbf{u}^{*}) - c \cdot \mathbf{f}(\mathbf{u}, t^{n+1}) = \mathbf{0}
 ```
 
-With no `sparse_solver` configured, the dense path is taken unconditionally — there is nothing to hand the sparse dispatch. `jacobian_bandwidth` is asserted by the caller from the spatial scheme's own `stencil_radius()` (see [Spatial integrators](Spatial-integrators)); it is never read back from a `PhysicalModel` — bandwidth is a property of the numerical scheme in use, not of the physics (DD-043, amendment 1).
+where $\mathbf{u}$ gathers the $N$ unknowns of the step (one per node, or $d$ per node for a state with $d$ components), and $\alpha$, $c$, $`\mathbf{u}^{*}`$ are known. Newton's method approaches the solution by successive corrections. The words below are used throughout the page:
 
-### Formulation
+| Term | Meaning |
+|---|---|
+| **estimate** $`\mathbf{u}_k`$ | the current approximation of $\mathbf{u}^{n+1}$; the first one is $`\mathbf{u}_0 = \mathbf{u}^n`$ |
+| **iteration** | one pass of the loop: from $`\mathbf{u}_k`$, compute a correction and the next estimate $`\mathbf{u}_{k+1}`$ |
+| **correction** $`\delta\mathbf{u}_k`$ | the change applied to the estimate, $`\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k`$ |
+| **residual** $`\mathbf{R}(\mathbf{u}_k)`$ | by how much the estimate fails to satisfy the equation; zero at the solution |
+| **Jacobian** $J$ | the matrix of the derivatives of $\mathbf{f}$: entry $`J_{ij}`$ says how much $`f_i`$ changes when unknown $`u_j`$ changes |
+| **assembly** | computing $J$ and building from it the matrix $`\alpha \cdot I - c \cdot J`$ of the linear system |
+| **factorisation** | the expensive part of solving a linear system: rewriting its matrix as a product of two triangular matrices, which are then solved cheaply |
+| **convergence** | the estimates getting closer and closer to the solution |
+| **tolerance** | the error accepted: below it, the estimate is good enough and the loop stops |
+| **budget** | the maximum number of iterations allowed in one step; once spent, the step fails |
 
-The dense path solves `A·x = b` directly via LU decomposition (`nalgebra`). The sparse path assembles the Jacobian in banded form using a Curtis–Powell–Reid (CPR) graph-colouring scheme: columns whose bands `[j−k, j+k]` never overlap are perturbed together in a single finite-difference evaluation, cutting the number of perturbation evaluations from $n$ (dense) to $2k+1$ (banded) — independent of $n$:
+## Anatomy of one Newton iteration
 
-$$\text{colors} = 2k+1, \qquad \text{columns of colour } c = \{c, c+(2k+1), c+2(2k+1), \dots\}$$
+One iteration does four things:
 
-The assembled system for the theta-method step is $\left[I - \theta\,\Delta t\,J\right]\delta u = \Delta t\,f(u^n)$, solved once via `SparseLinearSolver::solve` (`faer`'s own sparse LU, `sp_lu()`).
+1. **Evaluate the residual** at the estimate. It takes one evaluation of $\mathbf{f}$, the model's `compute_physics`.
+2. **Assemble the matrix** $`A = \alpha \cdot I - c \cdot J(\mathbf{u}_k)`$. Computing $J$ is the costly part, as the section on the Jacobian shows.
+3. **Solve the linear system** $`A \cdot \delta\mathbf{u}_k = -\mathbf{R}(\mathbf{u}_k)`$ for the correction.
+4. **Update** the estimate, $`\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k`$, and test whether to stop.
 
-### Flow
+**Why the linear solve is costly.** Solving a linear system means eliminating the unknowns one after the other (Gaussian elimination). Eliminating one unknown updates every remaining entry of the matrix, up to $N^2$ of them, and this is repeated for each of the $N$ unknowns: of the order of $N^3$ operations for a *dense* matrix, where every entry may be nonzero. This elimination, written as a product of two triangular matrices, is the **LU factorisation**; once it is done, finding the correction takes only of the order of $N^2$ operations. At 1,000 unknowns, $N^3$ is already a billion operations per iteration.
 
-```mermaid
-flowchart TD
-    A["step() called"] --> B{"sparse_solver\nconfigured?"}
-    B -->|no| C["theta_method_step_newton\n(dense, iterated)"]
-    B -->|yes| D["theta_method_step_adaptive"]
-    D --> E{"n > sparse_threshold\n&& bandwidth is Some?"}
-    E -->|no| F["theta_method_step\n(dense, single correction)"]
-    E -->|yes| G["banded_jacobian_entries\n(CPR colouring)"] --> H["SparseLinearSolver::solve\n(faer sp_lu)"]
+So two quantities drive the cost of a step: how many evaluations of $\mathbf{f}$ the Jacobian takes, and how expensive the factorisation is. The rest of the page shows how each is reduced.
+
+## Deciding when to stop
+
+**What is measured.** After each correction, two numbers say how far the loop still is from the solution:
+
+- the size of the **residual** $`\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert`$: how badly the new estimate satisfies the equation;
+- the size of the **correction** $`\lVert \delta\mathbf{u}_k \rVert`$: how much the estimate has just moved.
+
+The double bars denote the *norm* of a vector, a single number measuring its size; oxiflow uses the Euclidean norm, the square root of the sum of the squared components.
+
+**What it is compared with.** Each measure is compared with a tolerance made of two parts:
+
+```math
+\text{tol} = \text{tol}_{abs} + \text{tol}_{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert
+```
+
+The relative part, proportional to the size of the state, makes the test independent of units: a concentration of $10^3$ and one of $10^{-3}$ are judged on the same number of significant digits. The absolute part takes over when the state is close to zero, where a purely relative tolerance would demand an impossible precision.
+
+**Where the tolerance acts.** The tolerance appears in one place only: the test that ends the loop. After each correction, the loop checks
+
+```math
+\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert < \text{tol}_{abs} + \text{tol}_{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert
+```
+
+(and, depending on the criterion chosen, the same inequality on $`\lVert \delta\mathbf{u}_k \rVert`$). If it holds, $`\mathbf{u}_{k+1}`$ is taken as $\mathbf{u}^{n+1}$; otherwise another correction is computed. The tolerance never changes how a correction is computed — the linear system, the Jacobian, the update stay the same — it only decides *when* to stop correcting, hence how exactly the returned state satisfies the step equation.
+
+**What the tolerance means for the state.** The residual is not the error on the state, but it controls it. Near the solution, the residual is the linear system's matrix applied to the error: $`\mathbf{R}(\mathbf{u}_{k+1}) \approx (\alpha \cdot I - c \cdot J) \cdot \mathbf{e}`$, where $`\mathbf{e} = \mathbf{u}_{k+1} - \mathbf{u}^{n+1}`$. For a problem whose modes decay (the eigenvalues $\lambda$ of $J$ have a negative real part), each mode of $\mathbf{e}$ is multiplied by $`\alpha - c \cdot \lambda`$, whose magnitude is at least $\alpha$: the error left on the state is at most of the order of the residual divided by $\alpha$ ($\alpha$ is 1 or 3/2). A tolerance of $`10^{-5}`$ therefore leaves an error of at most about $`10^{-5}`$ on $\mathbf{u}^{n+1}$, in the units of $\mathbf{u}$.
+
+**Choosing it.** That stopping error adds to the time-integration error of the step. A tolerance too loose lets it dominate, and the order of the integrator is lost; a tolerance too tight costs iterations for a precision the time step does not deliver anyway, and below the finite-difference floor (next section) it cannot be reached at all and the step fails. A good tolerance sits well below the time-integration error but above that floor.
+
+**Three criteria.** The loop can stop when the residual is small (the equation is satisfied), when the correction is small (the estimate no longer moves), or when both are. A small residual is the direct criterion. A small correction is useful in one situation explained below: when rounding errors keep the residual above a floor while the estimate has in fact stopped changing.
+
+**Why a budget.** If the estimates do not converge — a time step too large, a starting estimate too far from the solution — the loop could run forever or drift. The budget caps the number of iterations. When it is spent without meeting the criterion, the step **fails** with an error rather than return a state that does not satisfy the equation.
+
+## The Jacobian and how it is computed
+
+**What it looks like.** Take linear diffusion on a 1D grid, $`f_i = D \cdot (u_{i-1} - 2 \cdot u_i + u_{i+1}) / \Delta x^2`$. Unknown $`f_i`$ depends only on $`u_{i-1}`$, $`u_i`$ and $`u_{i+1}`$, so row $i$ of $J$ has only three nonzero entries, $`D/\Delta x^2`$, $`-2 \cdot D/\Delta x^2`$ and $`D/\Delta x^2`$, on and next to the diagonal. Every other entry is zero. This is typical: a node only feels its neighbours.
+
+**Computing it without asking the model.** Column $j$ of $J$ is the effect of unknown $j$ on all of $\mathbf{f}$. It can be measured by moving unknown $j$ alone by a small amount $\varepsilon$ and looking at how $\mathbf{f}$ responds:
+
+```math
+J_{:,j} \approx \frac{\mathbf{f}(\mathbf{u} + \varepsilon \cdot \mathbf{e}_j) - \mathbf{f}(\mathbf{u})}{\varepsilon}
+```
+
+where $`\mathbf{e}_j`$ is the vector with a 1 in position $j$ and zeros elsewhere. This is a **finite-difference** approximation: one evaluation of $\mathbf{f}(\mathbf{u})$, then one per column, $N + 1$ evaluations in total. Its advantage is that the model only ever provides $\mathbf{f}$, never its derivatives.
+
+**Its precision limit.** The choice of $\varepsilon$ is a compromise. Too large, and the quotient measures an average slope over $\varepsilon$ rather than the derivative, which matters for a nonlinear $\mathbf{f}$. Too small, and the two values subtracted in the numerator agree on almost all their digits: the subtraction leaves mostly rounding noise, of the order of $`\epsilon_{machine} \approx 2 \cdot 10^{-16}`$ times the size of $\mathbf{f}$, which the division by $\varepsilon$ then magnifies. oxiflow uses $`\varepsilon = 10^{-7}`$, close to the square root of $`\epsilon_{machine}`$, the usual balance point. The rounding part remains: on very stiff problems, where the entries of $J$ are large, it keeps the residual from going below about $`10^{-6}`$ in oxiflow's stiffest tests, even when the step is solved exactly. This floor is the reason why the default tolerance of the implicit solvers ($`10^{-5}`$) is looser than a general-purpose one, and why the correction criterion exists.
+
+## Recompute the Jacobian or keep it?
+
+Newton's method takes the tangent of the residual at the current estimate. For a nonlinear $\mathbf{f}$, $J$ depends on $\mathbf{u}$: the tangent at $`\mathbf{u}_k`$ is not the tangent at $`\mathbf{u}_0`$. Two options follow.
+
+- **Recompute $J$ at every estimate (full Newton).** Each correction uses the true tangent, and near the solution the error is roughly squared at every iteration: the number of correct digits doubles.
+- **Compute $J$ once, at $`\mathbf{u}_0`$, and keep it (modified Newton).** Each iteration saves the $N + 1$ evaluations of the Jacobian, but the corrections use a slope that is no longer the right one: they fall short of the solution or overshoot it, and the error only shrinks by a roughly constant factor per iteration. That factor is the gap between the kept slope and the true slope at the solution: the further the solution is from $`\mathbf{u}_0`$, the larger the gap and the slower the convergence.
+
+**An example.** Backward Euler on the nonlinear decay $u' = -u^2$, from $u^n = 1$ with $\Delta t = 1$: the step solves $`R(u) = u^2 + u - 1 = 0`$, whose root is $u^{n+1} = 0.6180339887\ldots$, and the slope of $R$ is $2 \cdot u + 1$.
+
+| Iteration | Full Newton: estimate | error | Modified Newton (slope kept at 3): estimate | error |
+|---|---|---|---|---|
+| 1 | 0.666666667 | $`4.9 \cdot 10^{-2}`$ | 0.666666667 | $`4.9 \cdot 10^{-2}`$ |
+| 2 | 0.619047619 | $`1.0 \cdot 10^{-3}`$ | 0.629629630 | $`1.2 \cdot 10^{-2}`$ |
+| 3 | 0.618034448 | $`4.6 \cdot 10^{-7}`$ | 0.620941930 | $`2.9 \cdot 10^{-3}`$ |
+| 4 | 0.618033989 | $`9.4 \cdot 10^{-14}`$ | 0.618771660 | $`7.4 \cdot 10^{-4}`$ |
+
+Full Newton reaches machine precision in four iterations; modified Newton divides the error by about 4 per iteration, because the kept slope (3) differs from the true slope at the solution ($2.24$) by about a quarter. Each full-Newton iteration, however, costs a new Jacobian.
+
+With the default tolerance of the implicit solvers ($`10^{-5} + 10^{-6} \cdot \lvert u \rvert`$), full Newton stops after 3 iterations, with an error of $`4.6 \cdot 10^{-7}`$ on $u^{n+1}$; modified Newton stops after 8, with an error of $`3.1 \cdot 10^{-6}`$: both below the tolerance, as [Deciding when to stop](#deciding-when-to-stop) predicts, but at very different costs.
+
+**A middle way** keeps $J$ as long as the residual decreases fast enough and recomputes it as soon as the ratio of two successive residuals exceeds a threshold: modified Newton while it works, full Newton when it stalls.
+
+On an affine $\mathbf{f}$, $J$ is constant: the three options are identical, and the first correction is already exact.
+
+## Exploiting the band structure
+
+**Where the band comes from.** The diffusion example generalises. A spatial scheme computes $`f_i`$ from a few neighbours of node $i$, its *stencil*. If the stencil reaches $s$ nodes on each side — its half-width: $s = 1$ for the centred Laplacian, up to 3 for WENO5 — then $`f_i`$ depends only on $`u_{i-s}, \dots, u_{i+s}`$, and every entry of $J$ more than $s$ places from the diagonal is zero. The nonzero entries form a **band** of half-width $k = s$ around the diagonal. With $d$ components per node, stored node by node (all components of node 1, then of node 2…), the dependence on $s$ neighbouring nodes spans more unknowns, and the half-width counted in unknowns becomes
+
+```math
+k = d \cdot (s + 1) - 1
 ```
 
 ![Dense vs. banded Jacobian sparsity pattern](dense-vs-banded.svg)
 
-### Convergence and accuracy behaviour — a known gap
+**A cheaper factorisation.** When the matrix is banded, eliminating one unknown only touches the entries inside the band, about $k^2$ of them instead of $N^2$. The factorisation then costs of the order of $`N \cdot k^2`$ operations instead of $N^3$: for a fixed stencil, the cost grows linearly with the number of unknowns.
 
-**Neither branch of `theta_method_step_adaptive` goes through the iterated Newton loop.** Whether the sparse path is actually taken (`n > sparse_threshold` and a bandwidth configured) or it falls back to the dense path, both call `theta_method_step` — the pre-DD-044, single-correction function — never `theta_method_step_newton`. Concretely: configuring a `sparse_solver` at all silently forfeits Newton iteration, on both its branches, regardless of whether the system actually ends up solved sparse or dense. This is a genuine, documented gap (DD-043/DD-044 composition), not an oversight discovered here: single-correction accuracy is exact for an affine `f`, but only first-order-accurate for a genuinely nonlinear one — with no `NewtonNotConverged` ever raised to signal it, since the single-correction path never checks convergence at all. Configuring sparse dispatch on a nonlinear model today means accepting this accuracy trade-off; there is currently no way to get both sparse dispatch and iterated Newton in the same step.
+**Fewer evaluations for the Jacobian.** Column $j$ of a banded $J$ has nonzero entries only in rows $j - k$ to $j + k$. Two columns at least $2k + 1$ apart therefore have no row in common. If both unknowns are moved at the same time, each row of $\mathbf{f}$ responds to only one of them, so both columns can be read from a single evaluation. Columns whose numbers differ by a multiple of $2k + 1$ are always that far apart: grouping columns by their number modulo $2k + 1$ gives $2k + 1$ groups (the *colours*) whose columns can all be moved together. The whole Jacobian then costs $2k + 2$ evaluations of $\mathbf{f}$ instead of $N + 1$ — 4 instead of 10,001 for the centred Laplacian on 10,000 nodes.
 
-### Cost
+```mermaid
+flowchart LR
+    A["f(u) evaluated once"] --> B["Columns grouped by colour:\nj mod (2k + 1)"]
+    B --> C["For each colour:\nmove all its unknowns together,\none evaluation of f"]
+    C --> D["Each row of the band\nread for its single column"]
+    D --> E["Banded J\nin 2k + 2 evaluations"]
+```
 
-Per Jacobian assembly: the dense path pays $n$ finite-difference evaluations (one perturbation per column); the banded path pays $2k+1$ (independent of $n$) via CPR colouring — a substantial saving whenever $k \ll n$. Per linear solve: dense LU is $O(n^3)$ in general; banded/sparse LU (`faer`) exploits the band structure, with cost scaling with $n$ and $k$ rather than $n$ alone. The `sparse_threshold` (default 100) exists precisely because the sparse path's fixed overheads (triplet assembly, `faer` conversions) are not worth paying below some system size — the crossover point is a tuning knob, not a fixed architectural constant.
+## How oxiflow runs the loop
 
-### oxiflow abstraction layer
+oxiflow implements the loop once, for the three integrators and both storage formats:
 
-`LinearSolver` (`solver::linear`) and `SparseLinearSolver` (`solver::sparse`, `#[cfg(feature = "sparse")]` only — zero overhead without the feature) are the two public traits; `NalgebraDenseSolver` and `FaerSparseSolver` their respective default implementations. `theta_method_step_adaptive`, `banded_jacobian_entries`, and `theta_method_step` itself are `pub(crate)` — reached only through the three builders above, never called directly.
+```mermaid
+flowchart TD
+    A["u_0 = u_n\nassemble α·I − c·J at u_0"] --> B["f evaluated at u_0"]
+    B --> C["Residual R(u_k)"]
+    C --> D["Linear solve:\n(α·I − c·J)·δu_k = −R(u_k)"]
+    D --> E["u_k+1 = u_k + δu_k\nf evaluated at u_k+1, residual R(u_k+1)"]
+    E --> F{"Criterion met?\n‖R(u_k+1)‖ < tol"}
+    F -->|yes| G["u_n+1 = u_k+1"]
+    F -->|no| H{"Budget left?"}
+    H -->|no| I["OxiflowError::NewtonNotConverged\niterations, last residual"]
+    H -->|yes| J{"JacobianStrategy"}
+    J -->|ModifiedFrozen| C
+    J -->|FullNewton| K["reassemble at u_k+1"]
+    J -->|"ModifiedWithStagnationCheck:\nresidual ratio above threshold"| K
+    J -->|"ModifiedWithStagnationCheck:\nstill decreasing"| C
+    K --> C
+```
 
-**Verification status.** `solver::sparse` was written without a working Rust toolchain able to resolve `faer`'s own dependency graph in this environment — the exact `faer` 0.24 API surface (`SparseColMat::try_new_from_triplets`, `Triplet`, `sp_lu()`'s error type) is transcribed from documentation and general familiarity, not confirmed against a real compile. Treat this module's exact method signatures as provisional until validated by the person's own toolchain (`cargo build --features sparse`).
+**Stopping criterion: `NewtonConvergence`.** Three variants, each carrying the pair `tol_abs`, `tol_rel` of the tolerance above, tested after each correction:
+
+| Variant | Stops when |
+|---|---|
+| `ResidualOnly` | the residual is below the tolerance |
+| `CombinedOr` | the residual **or** the correction is below the tolerance |
+| `CombinedAnd` | the residual **and** the correction are below the tolerance |
+
+`ResidualOnly` costs nothing extra, since the residual is computed anyway. `CombinedOr` lets the loop stop when the residual is held up by the finite-difference floor while the correction has become negligible. `CombinedAnd` is the strictest.
+
+**Jacobian: `JacobianStrategy`.** `ModifiedFrozen` (the default) is modified Newton: the Jacobian of $`\mathbf{u}_0`$ for the whole step. `FullNewton` reassembles it after every correction that did not meet the criterion. `ModifiedWithStagnationCheck { stagnation_ratio }` is the middle way: it reassembles when the new residual is more than `stagnation_ratio` times the previous one — with 0.9, when the residual has decreased by less than 10 % in one iteration.
+
+**What is reused, what is not.** The assembled matrix is kept from one correction to the next, but the linear solver factorises it again at every correction. Keeping the Jacobian therefore saves its $N + 1$ (or $2k + 2$) evaluations of $\mathbf{f}$, not the factorisation.
+
+**Boundary conditions.** Every evaluation of $\mathbf{f}$, including those that build $J$, goes through the contractual order of the solvers, boundary conditions included. A node whose value a condition imposes is not a free unknown: the condition resets it before the model sees the perturbation, so its column of $J$ is exactly zero.
+
+## Dense or banded system
+
+```mermaid
+flowchart TD
+    A["Implicit step"] --> B{"with_sparse_solver\nconfigured?"}
+    B -->|no| D["Dense path"]
+    B -->|yes| C{"with_jacobian_bandwidth given\nand N > sparse_threshold?"}
+    C -->|no| D
+    C -->|yes| E["Banded path"]
+    D --> F["J by N + 1 evaluations of f\nfull matrix\nNalgebraDenseSolver: dense LU"]
+    E --> G["J by 2k + 2 evaluations, colours\nonly the band stored\nFaerSparseSolver: sparse LU"]
+    F --> H["Same Newton loop, same settings"]
+    G --> H
+```
+
+- **Dense path**, always available: the full matrix, factorised by the solver's `LinearSolver`, `NalgebraDenseSolver` (the LU factorisation of `nalgebra`) by default, replaceable with `with_linear_solver`.
+- **Banded path**, with the `sparse` feature: only the band is computed and stored, and it is factorised by `FaerSparseSolver` (the sparse LU factorisation of `faer`). It is taken only when three conditions hold:
+  1. a banded solver is configured, `with_sparse_solver(Box::new(FaerSparseSolver))`;
+  2. the half-width of the band is declared, `with_jacobian_bandwidth`: oxiflow does not guess the structure of the model, it is told;
+  3. the system has more than `sparse_threshold` unknowns (100 by default, `with_sparse_threshold`): for a small system, the bookkeeping of the banded storage costs more than a small dense factorisation. The value 100 is a default, not a measured crossover.
+
+**Which half-width to declare.** For a scalar state, the stencil half-width $s$ of the scheme, given by the `stencil_radius()` of the flux scheme (DA-039); for a state with $d$ components, $`d \cdot (s + 1) - 1`$. A declared half-width smaller than the real one silently drops entries of $J$: the corrections are then computed with a wrong matrix and converge slowly or not at all. It must cover the widest stencil of the model.
+
+## Computing the Jacobian in parallel
+
+The evaluations of $\mathbf{f}$ that build $J$ are independent of each other: one per column on the dense path, one per colour on the banded path. With the `parallel` feature, they can be distributed over several processor threads. Distributing work has a fixed cost (starting the tasks, waiting for all of them), so it pays only when each task is expensive enough.
+
+Each implicit solver holds a threshold (`with_parallel_threshold`, 256 by default), compared with the number of unknowns $N$: below it, the evaluations run one after the other. Parallel and sequential computations give bit-for-bit identical Jacobians.
+
+Whether the threshold is right depends mostly on the cost of one evaluation of $\mathbf{f}$, not on $N$. On the reference run of v0.10.0, a two-species Langmuir column, whose $\mathbf{f}$ is costly, runs about twice as fast in parallel on the dense path from 64 unknowns, while a 1D diffusion, whose $\mathbf{f}$ costs a few operations per node, is still 6 % slower in parallel at 512 nodes. On the banded path there are only $2k + 1$ tasks to distribute, so parallelism stays limited at any size: keep it sequential below about $10^4$ nodes (`with_parallel_threshold(usize::MAX)`). [Dispatch abaques](Dispatch-abaques#English) gives the measured crossovers.
+
+## Where the settings come from
+
+A solver built with `new()` and no other call uses the **zero-config** settings, the defaults below. Each builder changes one setting and leaves the others at their default. With the `sparse` and `serde` features, the settings can instead come from a configuration file through `IntegratorSpec`, whose missing fields take the same defaults.
+
+| Setting | Default |
+|---|---|
+| Stopping criterion | `ResidualOnly`, `tol_abs` $`= 10^{-5}`$, `tol_rel` $`= 10^{-6}`$ |
+| Jacobian strategy | `ModifiedFrozen` |
+| Budget | 1 iteration |
+| Banded path | off (no banded solver); threshold 100 unknowns |
+| Parallel Jacobian | threshold 256 unknowns |
+
+A budget of one iteration with a kept Jacobian is exactly the single correction oxiflow made before Newton was iterated (DD-044). It is exact when $\mathbf{f}$ is affine, since one correction then reaches the solution, and on a nonlinear $\mathbf{f}$ it reports `NewtonNotConverged` instead of silently returning an unconverged state. For a nonlinear model, raise the budget with `with_max_newton_iterations` and, if convergence is slow, switch to `JacobianStrategy::FullNewton`.
+
+`NewtonConvergence::default()`, with `tol_abs` $`= 10^{-8}`$, is a stricter general-purpose starting point; no solver uses it unless it is passed to `with_newton_convergence`.
+
+## When Newton does not converge
+
+`OxiflowError::NewtonNotConverged { iterations, residual }` reports the budget spent and the size of the last residual. What to look at, in that order:
+
+1. **A budget of one iteration on a nonlinear model**, the most common case: raise `with_max_newton_iterations`.
+2. **A residual that decreases slowly** with the kept Jacobian: switch to `FullNewton` or `ModifiedWithStagnationCheck`.
+3. **A residual stuck at a small value** ($`10^{-6}`$ to $`10^{-5}`$) on a very stiff problem: the finite-difference floor; use `CombinedOr`, or loosen `tol_abs`.
+4. **A residual that grows**: the starting estimate $`\mathbf{u}^n`$ is too far from $\mathbf{u}^{n+1}$ for the tangents to lead to it; reduce $\Delta t$.
+
+A linear system that cannot be factorised (singular matrix) stops the step with `OxiflowError::PreconditionFailed`; a non-finite state after the step is caught by the time loop (`OxiflowError::SolverDivergence`, see [Temporal integration](Temporal-integration#English)).
 
 ---
 
@@ -173,165 +251,243 @@ Per Jacobian assembly: the dense path pays $n$ finite-difference evaluations (on
 
 [🇬🇧 English](#English) | 🇫🇷 Français
 
-Cette page couvre la machinerie qui résout le système algébrique produit par un seul pas de temps **implicite** — orthogonale à *comment le temps avance* ([Intégration temporelle](Temporal-integration)) et à *comment l'espace est discrétisé* ([Intégrateurs spatiaux](Spatial-integrators)). La chaîne de résolution d'un pas implicite est :
+[Solveurs implicites](Implicit-solvers#French) écrit chaque pas implicite comme un résidu à annuler, $`\mathbf{R}(\mathbf{u}^{n+1}) = \mathbf{0}`$, et le résout par la méthode de Newton. Cette page regarde l'intérieur de cette résolution : ce que calcule réellement une itération de Newton, ce qu'elle coûte, comment oxiflow décide de s'arrêter, et comment le coût est réduit. Elle s'applique à l'identique à Euler implicite, Crank–Nicolson et BDF2.
 
-```
-pas de temps implicite → itération de Newton → résolution linéaire (dense ou creuse)
-```
-
-Les deux sujets ci-dessous existent uniquement à cette troisième couche, purement HOW : ni l'un ni l'autre n'a de variante `IntegratorKind` propre, et ni l'un ni l'autre n'est jamais invoqué en dehors du pas d'un solveur implicite.
-
-## Documents
-
-- [Itération de Newton](#itération-de-newton)
-- [Dispatch linéaire dense/creux](#dispatch-linéaire-densecreux)
-
----
-
-<a name="itération-de-newton"></a>
-## Itération de Newton
-
-### Récit
-
-`BackwardEulerSolver`, `CrankNicolsonSolver` et `BDF2Solver` réduisent chacun leur pas implicite à la même forme : trouver `u` tel que `g(u) = 0`, où `g` regroupe tout ce qui est déjà connu (le(s) état(s) précédent(s), le pas de temps, la pondération `θ`/BDF2) aux côtés du `f(u) = compute_physics(u)` encore inconnu. Avant v0.7.0 (DD-044), chaque pas implicite effectuait exactement **une** correction avec un jacobien figé — exacte lorsque `f` est affine en `u`, une simple approximation au premier ordre sinon, sans aucun moyen de savoir quel cas s'appliquait. `solver::methods::newton` remplace cette correction unique par une boucle réellement itérée, partagée à l'identique par les trois intégrateurs.
-
-### Formulation
-
-L'équation implicite de chaque consommateur se réduit à :
-
-$$g(u) = \alpha (u - u^{*}) - c \cdot f(u)$$
-
-où $u^{*}$ regroupe tous les termes indépendants de l'inconnue $u$, calculés une seule fois par l'appelant avant que la boucle ne démarre :
-
-| Intégrateur | $\alpha$ | $c$ | $u^{*}$ |
-|---|---|---|---|
-| Backward Euler ($\theta=1$) / Crank-Nicolson ($\theta=0.5$) | $1$ | $\theta\,\Delta t$ | $u^n + \Delta t(1-\theta)f(u^n)$ |
-| BDF2 | $3/2$ | $\Delta t$ | $\dfrac{4u^n - u^{n-1}}{3}$ |
-
-Chaque itération de Newton applique une correction linéarisée :
-
-$$\left[\alpha I - c\,J_f\right]\,\delta u = -g(u), \qquad u \leftarrow u + \delta u$$
-
-avec $J_f = \partial f/\partial u$ (issu de `finite_difference_jacobian` ou de son équivalent bande). La convergence est testée, après chaque correction, selon l'un de trois critères (`NewtonConvergence`) :
-
-- **`ResidualOnly`** : $\lVert g(u)\rVert < \text{tol}_\text{abs} + \text{tol}_\text{rel}\lVert u\rVert$ — le moins coûteux, puisque $f(u)$ est déjà évalué pour construire la correction suivante.
-- **`CombinedOr`** : le résidu **ou** la norme de correction $\lVert\delta u\rVert$ satisfait la tolérance.
-- **`CombinedAnd`** : les deux doivent la satisfaire — le plus strict.
-
-**À quoi servent `tol_abs`/`tol_rel`.** Ces deux nombres ne sont pas de simples réglages libres — ils remplissent deux rôles à la fois : un **critère de sortie**, pour que la boucle s'arrête au lieu d'itérer inutilement une fois qu'une correction ne change plus rien qui compte ; et une **jauge de cohérence numérique**, pour que « ne change plus rien qui compte » soit jugé par rapport au modèle physique réellement résolu, pas par rapport à une constante arbitraire.
-
-Cette séparation explique pourquoi il y a deux termes, pas un seul. `tol_rel * ||u||` met à l'échelle le critère par rapport à la grandeur de l'état lui-même — un critère testé contre un seul nombre absolu fixe exigerait la même précision que `u` soit de l'ordre de `1` ou de `10⁶`, ce qui n'a pas de sens : ce qui compte, c'est la précision *relative à la grandeur qu'on résout*. `tol_abs` seul existe pour le cas limite inverse — quand `u` lui-même est proche de zéro, un critère purement relatif (`tol_rel * ||u||` s'effondrant vers zéro) ne serait soit jamais satisfait, soit exigerait une correction absolue arbitrairement petite que le calcul environnant ne peut pas réellement fournir. Ensemble, `tol_abs + tol_rel * ||u||` garde le point d'arrêt numériquement significatif sur toute la plage de `u` que le modèle physique peut produire.
-
-Ce dernier point — ce que le calcul environnant peut réellement fournir — explique aussi pourquoi cette même paire ne peut pas simplement être resserrée sans limite : la perturbation par différences centrées de `finite_difference_jacobian` plafonne la précision atteignable (annulation catastrophique sur les problèmes affines raides, `λ = 1e4` dans les tests de régression), si bien qu'un `tol_abs` déraisonnablement serré ferait courir la boucle après une correction que le jacobien lui-même ne peut pas résoudre avec assez de précision pour la produire — épuisant `max_iterations` sur du bruit flottant plutôt que de converger. C'est exactement pourquoi `stiff_jacobian_convergence()` existe comme une paire de tolérance distincte et explicitement nommée, plutôt que de resserrer la valeur par défaut à usage général.
-
-En pratique, la paire est fixée de l'une de ces trois façons, par ordre de priorité :
-
-1. **Explicitement, via le builder** — `solver.with_newton_convergence(NewtonConvergence::CombinedOr { tol_abs, tol_rel })`. Ce que l'appelant fournit est utilisé tel quel ; rien n'est déduit du problème ici.
-2. **`NewtonConvergence::default()`** — `ResidualOnly { tol_abs: 1e-8, tol_rel: 1e-6 }`, utilisé quand un solveur est construit via le chemin générique de la boucle de Newton sans appel explicite de convergence. Un point de départ raisonnable, non ajusté à un problème particulier.
-3. **`stiff_jacobian_convergence()`** — `ResidualOnly { tol_abs: 1e-5, tol_rel: 1e-6 }`, utilisé en interne par `theta_method_step`/`bdf2_step` et par les constructeurs zéro-configuration des solveurs implicites eux-mêmes (`BackwardEulerSolver::new()` et ses frères, sans aucun appel de builder) — le `tol_abs` plus lâche correspondant exactement au plancher de précision décrit ci-dessus. `NewtonConvergence::default()` reste inchangée à sa valeur plus stricte pour les appelants qui configurent la boucle explicitement ; seul le chemin zéro-configuration substitue cette tolérance plus lâche, explicitement nommée.
-
-### Déroulement
-
-```mermaid
-flowchart TD
-    A["u ← u₀, évalue f(u), J_f(u)"] --> B["résidu g(u)"]
-    B --> C["linear_correction :\n(αI − cJ_f)δu = −g(u)"]
-    C --> D["u ← u + δu"]
-    D --> E{"convergé ?\n(NewtonConvergence)"}
-    E -->|oui| F["retourne u"]
-    E -->|non, itérations restantes| G{"JacobianStrategy"}
-    G -->|ModifiedFrozen| B
-    G -->|FullNewton| H["réévalue J_f(u)"] --> B
-    G -->|StagnationCheck, stagnation| H
-    G -->|StagnationCheck, pas de stagnation| B
-    E -->|non, budget épuisé| I["OxiflowError::NewtonNotConverged"]
-```
-
-![Convergence par tangentes successives (Newton-Raphson)](newton-iteration.svg)
-
-### Comportement de convergence
-
-Trois stratégies de rafraîchissement du jacobien (`JacobianStrategy`) arbitrent robustesse contre coût :
-
-- **`ModifiedFrozen`** (par défaut) — jacobien évalué une seule fois, à l'estimation initiale, réutilisé pour chaque correction. Reproduit le comportement pré-DD-044 comme cas particulier de la boucle générique, pas comme chemin de code séparé.
-- **`FullNewton`** — réévalué à chaque itération. Le plus robuste sur les problèmes fortement non linéaires (convergence locale quadratique), au prix d'une évaluation de jacobien par itération.
-- **`ModifiedWithStagnationCheck { stagnation_ratio }`** — réutilise le jacobien figé tant que le résidu décroît de façon acceptable ; ne rafraîchit qu'une fois `residual_norm_k / residual_norm_{k-1} > stagnation_ratio`.
-
-Pour un `f` affine, une seule correction `ModifiedFrozen` est déjà exacte (à l'arrondi flottant près) — le résidu post-correction de la boucle se retrouve à la précision machine et passe n'importe quelle tolérance raisonnable dès le premier passage. Ceci n'est jamais traité comme un cas particulier dans le code : le caractère affine est déduit gratuitement du résidu lui-même, pas suivi comme une propriété du modèle (ce qui ferait fuiter un fait côté WHAT dans la boucle côté HOW).
-
-### Comportement de divergence
-
-Si `max_iterations` est épuisé sans satisfaire `params.convergence`, `solve` retourne `OxiflowError::NewtonNotConverged { iterations, residual }` plutôt que de retourner silencieusement une valeur exacte au premier ordre seulement. C'est un changement de comportement délibéré par rapport au chemin à correction unique pré-DD-044, qui ne vérifiait jamais la convergence et ne pouvait donc jamais échouer de cette façon : appeler la nouvelle boucle avec les valeurs par défaut historiques (`max_iterations = 1`, `ModifiedFrozen`) reproduit exactement le même résultat numérique sur chaque cas de régression affine, mais fait désormais apparaître une erreur explicite au lieu d'une approximation silencieuse sur un modèle réellement non linéaire. La correction pour un appelant qui rencontre cette erreur consiste à élargir `max_iterations` ou assouplir la tolérance — pas à supprimer l'erreur.
-
-### Coût algorithmique
-
-Par itération : une évaluation de $f(u)$ (toujours), une résolution linéaire (toujours, dense ou creuse selon le [dispatch ci-dessous](#dispatch-linéaire-densecreux)), et une évaluation de jacobien *uniquement* quand la stratégie l'exige. `FullNewton` paie un assemblage complet du jacobien à chaque itération — pour `finite_difference_jacobian`, cela représente $O(n)$ évaluations par perturbation pour un système dense $n\times n$, ou limité par la largeur de bande sur le chemin creux. `ModifiedFrozen` paie ce coût une seule fois, échangeant le nombre d'itérations (davantage d'itérations pour atteindre la même tolérance sur un problème non linéaire) contre le coût par itération. `ModifiedWithStagnationCheck` se situe entre les deux, ne payant le rafraîchissement que lorsque la progression ralentit réellement.
-
-### Couche d'abstraction oxiflow
-
-`solver::methods::newton` ne connaît rien de `Domain`, `ContextCalculator`, `Mesh` ni `faer` — `solve` est paramétrée par des closures fournies par l'appelant pour $f(u)$ et $J_f$, et par `&dyn LinearSolver` pour l'étape de correction, ce qui est exactement ce qui la maintient agnostique au choix dense/creux ci-dessous. `residual`/`linear_correction`/`solve` sont `pub(crate)` — jamais appelées directement par le code utilisateur. La surface publique se limite à `NewtonConvergence`, `JacobianStrategy`, et aux trois builders exposés sur chaque solveur implicite :
-
-```rust
-solver
-    .with_newton_convergence(NewtonConvergence::CombinedOr { tol_abs: 1e-8, tol_rel: 1e-6 })
-    .with_jacobian_strategy(JacobianStrategy::ModifiedWithStagnationCheck { stagnation_ratio: 0.9 })
-    .with_max_newton_iterations(20);
-```
-
-Atteinte, au niveau de l'intégrateur, via `theta_method_step_newton` (Backward Euler/Crank-Nicolson) et `bdf2_step_newton` (BDF2) — le pas de démarrage/bootstrap de `BDF2Solver` est la seule exception, empruntant sans condition l'ancien chemin non configurable `theta_method_step`.
+- [Le sujet et son vocabulaire](#le-sujet-et-son-vocabulaire)
+- [Anatomie d'une itération de Newton](#anatomie-dune-itération-de-newton)
+- [Décider quand s'arrêter](#décider-quand-sarrêter)
+- [Le jacobien et son calcul](#le-jacobien-et-son-calcul)
+- [Recalculer le jacobien ou le garder ?](#recalculer-le-jacobien-ou-le-garder-)
+- [Exploiter la structure en bande](#exploiter-la-structure-en-bande)
+- [Comment oxiflow exécute la boucle](#comment-oxiflow-exécute-la-boucle)
+- [Système dense ou bande](#système-dense-ou-bande)
+- [Calculer le jacobien en parallèle](#calculer-le-jacobien-en-parallèle)
+- [D'où viennent les réglages](#doù-viennent-les-réglages)
+- [Quand Newton ne converge pas](#quand-newton-ne-converge-pas)
 
 ---
 
-<a name="dispatch-linéaire-densecreux"></a>
-## Dispatch linéaire dense/creux
+## Le sujet et son vocabulaire
 
-### Récit
+Les trois intégrateurs implicites conduisent, à chaque pas, à la même équation (voir [Solveurs implicites](Implicit-solvers#French)) :
 
-Chaque correction de Newton — et chaque correction unique pré-DD-044 — se termine au même endroit : un système linéaire à résoudre. Deux backends coexistent derrière un seul choix, fait explicitement par l'appelant, jamais déduit de la seule taille du problème : `LinearSolver` (dense, LU `nalgebra` — le défaut, adapté aux petits systèmes que produisent les intégrateurs implicites avant les discrétisations importantes) et `SparseLinearSolver` (creux, LU `faer`, arrivé avec DD-043 pour les grands systèmes bande qu'un maillage spatial fin finit par produire). Ce sont des traits frères, pas l'un étendant l'autre — la matrice colonne creuse de `faer` est structurellement incompatible avec `nalgebra::DMatrix` sans une conversion qui effacerait le bénéfice mémoire que la parcimonie est censée apporter (la même posture de non-héritage que `FluxDivergenceOperator`/`DiscreteOperator`).
-
-La sélection passe par trois builders sur `BackwardEulerSolver`/`CrankNicolsonSolver` :
-
-```rust
-solver
-    .with_sparse_solver(Box::new(FaerSparseSolver))
-    .with_jacobian_bandwidth(scheme.stencil_radius()) // issu du schéma spatial, DD-039
-    .with_sparse_threshold(100);                      // valeur par défaut
+```math
+\mathbf{R}(\mathbf{u}) = \alpha \cdot (\mathbf{u} - \mathbf{u}^{*}) - c \cdot \mathbf{f}(\mathbf{u}, t^{n+1}) = \mathbf{0}
 ```
 
-Sans `sparse_solver` configuré, le chemin dense est pris sans condition — il n'y a rien à transmettre au dispatch creux. `jacobian_bandwidth` est affirmé par l'appelant à partir du `stencil_radius()` propre au schéma spatial (voir [Intégrateurs spatiaux](Spatial-integrators)) ; il n'est jamais relu depuis un `PhysicalModel` — la largeur de bande est une propriété du schéma numérique utilisé, pas de la physique (DD-043, amendement 1).
+où $\mathbf{u}$ rassemble les $N$ inconnues du pas (une par nœud, ou $d$ par nœud pour un état à $d$ composantes), et où $\alpha$, $c$, $`\mathbf{u}^{*}`$ sont connus. La méthode de Newton s'approche de la solution par corrections successives. Les mots ci-dessous sont employés dans toute la page :
 
-### Formulation
+| Terme | Sens |
+|---|---|
+| **estimation** $`\mathbf{u}_k`$ | l'approximation courante de $\mathbf{u}^{n+1}$ ; la première est $`\mathbf{u}_0 = \mathbf{u}^n`$ |
+| **itération** | un passage de la boucle : depuis $`\mathbf{u}_k`$, calculer une correction et l'estimation suivante $`\mathbf{u}_{k+1}`$ |
+| **correction** $`\delta\mathbf{u}_k`$ | la modification appliquée à l'estimation, $`\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k`$ |
+| **résidu** $`\mathbf{R}(\mathbf{u}_k)`$ | de combien l'estimation manque à satisfaire l'équation ; nul à la solution |
+| **jacobien** $J$ | la matrice des dérivées de $\mathbf{f}$ : l'entrée $`J_{ij}`$ dit de combien $`f_i`$ change quand l'inconnue $`u_j`$ change |
+| **assemblage** | calculer $J$ et en construire la matrice $`\alpha \cdot I - c \cdot J`$ du système linéaire |
+| **factorisation** | la partie coûteuse de la résolution d'un système linéaire : réécrire sa matrice comme le produit de deux matrices triangulaires, que l'on résout ensuite à peu de frais |
+| **convergence** | le fait que les estimations se rapprochent de plus en plus de la solution |
+| **tolérance** | l'erreur acceptée : en dessous, l'estimation est assez bonne et la boucle s'arrête |
+| **budget** | le nombre maximal d'itérations permis dans un pas ; une fois épuisé, le pas échoue |
 
-Le chemin dense résout `A·x = b` directement par décomposition LU (`nalgebra`). Le chemin creux assemble le jacobien sous forme bande via un schéma de coloration de graphe de Curtis–Powell–Reid (CPR) : les colonnes dont les bandes `[j−k, j+k]` ne se recouvrent jamais sont perturbées ensemble en une seule évaluation par différences finies, réduisant le nombre d'évaluations par perturbation de $n$ (dense) à $2k+1$ (bande) — indépendamment de $n$ :
+## Anatomie d'une itération de Newton
 
-$$\text{couleurs} = 2k+1, \qquad \text{colonnes de couleur } c = \{c, c+(2k+1), c+2(2k+1), \dots\}$$
+Une itération fait quatre choses :
 
-Le système assemblé pour le pas de la méthode theta est $\left[I - \theta\,\Delta t\,J\right]\delta u = \Delta t\,f(u^n)$, résolu une seule fois via `SparseLinearSolver::solve` (le LU creux propre à `faer`, `sp_lu()`).
+1. **Évaluer le résidu** en l'estimation. Cela demande une évaluation de $\mathbf{f}$, le `compute_physics` du modèle.
+2. **Assembler la matrice** $`A = \alpha \cdot I - c \cdot J(\mathbf{u}_k)`$. Le calcul de $J$ en est la partie coûteuse, comme le montre la section sur le jacobien.
+3. **Résoudre le système linéaire** $`A \cdot \delta\mathbf{u}_k = -\mathbf{R}(\mathbf{u}_k)`$ pour obtenir la correction.
+4. **Mettre à jour** l'estimation, $`\mathbf{u}_{k+1} = \mathbf{u}_k + \delta\mathbf{u}_k`$, et tester s'il faut s'arrêter.
 
-### Déroulement
+**Pourquoi la résolution linéaire coûte cher.** Résoudre un système linéaire, c'est éliminer les inconnues l'une après l'autre (élimination de Gauss). Éliminer une inconnue met à jour toutes les entrées restantes de la matrice, jusqu'à $N^2$, et cela se répète pour chacune des $N$ inconnues : de l'ordre de $N^3$ opérations pour une matrice *dense*, où toute entrée peut être non nulle. Cette élimination, écrite comme le produit de deux matrices triangulaires, est la **factorisation LU** ; une fois faite, trouver la correction ne demande plus que de l'ordre de $N^2$ opérations. À 1 000 inconnues, $N^3$ représente déjà un milliard d'opérations par itération.
 
-```mermaid
-flowchart TD
-    A["step() appelé"] --> B{"sparse_solver\nconfiguré ?"}
-    B -->|non| C["theta_method_step_newton\n(dense, itéré)"]
-    B -->|oui| D["theta_method_step_adaptive"]
-    D --> E{"n > sparse_threshold\n&& bandwidth défini ?"}
-    E -->|non| F["theta_method_step\n(dense, correction unique)"]
-    E -->|oui| G["banded_jacobian_entries\n(coloration CPR)"] --> H["SparseLinearSolver::solve\n(faer sp_lu)"]
+Deux grandeurs gouvernent donc le coût d'un pas : combien d'évaluations de $\mathbf{f}$ demande le jacobien, et combien coûte la factorisation. La suite de la page montre comment chacune est réduite.
+
+## Décider quand s'arrêter
+
+**Ce qui est mesuré.** Après chaque correction, deux nombres disent à quelle distance de la solution la boucle se trouve encore :
+
+- la taille du **résidu** $`\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert`$ : à quel point la nouvelle estimation satisfait mal l'équation ;
+- la taille de la **correction** $`\lVert \delta\mathbf{u}_k \rVert`$ : de combien l'estimation vient de bouger.
+
+Les doubles barres désignent la *norme* d'un vecteur, un nombre unique qui mesure sa taille ; oxiflow utilise la norme euclidienne, la racine carrée de la somme des carrés des composantes.
+
+**À quoi on le compare.** Chaque mesure est comparée à une tolérance en deux parties :
+
+```math
+\text{tol} = \text{tol}_{abs} + \text{tol}_{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert
+```
+
+La part relative, proportionnelle à la taille de l'état, rend le test indépendant des unités : une concentration de $10^3$ et une de $10^{-3}$ sont jugées sur le même nombre de chiffres significatifs. La part absolue prend le relais quand l'état est proche de zéro, là où une tolérance purement relative exigerait une précision impossible.
+
+**Où agit la tolérance.** La tolérance n'intervient qu'à un seul endroit : le test qui termine la boucle. Après chaque correction, la boucle vérifie
+
+```math
+\lVert \mathbf{R}(\mathbf{u}_{k+1}) \rVert < \text{tol}_{abs} + \text{tol}_{rel} \cdot \lVert \mathbf{u}_{k+1} \rVert
+```
+
+(et, selon le critère choisi, la même inégalité sur $`\lVert \delta\mathbf{u}_k \rVert`$). Si elle est vérifiée, $`\mathbf{u}_{k+1}`$ est retenu comme $\mathbf{u}^{n+1}$ ; sinon, une nouvelle correction est calculée. La tolérance ne change jamais la façon de calculer une correction — le système linéaire, le jacobien, la mise à jour restent les mêmes — : elle décide seulement *quand* cesser de corriger, donc avec quelle exactitude l'état rendu satisfait l'équation du pas.
+
+**Ce que la tolérance signifie pour l'état.** Le résidu n'est pas l'erreur sur l'état, mais il la contrôle. Près de la solution, le résidu est la matrice du système linéaire appliquée à l'erreur : $`\mathbf{R}(\mathbf{u}_{k+1}) \approx (\alpha \cdot I - c \cdot J) \cdot \mathbf{e}`$, où $`\mathbf{e} = \mathbf{u}_{k+1} - \mathbf{u}^{n+1}`$. Pour un problème dont les modes décroissent (les valeurs propres $\lambda$ de $J$ ont une partie réelle négative), chaque mode de $\mathbf{e}$ est multiplié par $`\alpha - c \cdot \lambda`$, de module au moins $\alpha$ : l'erreur laissée sur l'état est au plus de l'ordre du résidu divisé par $\alpha$ ($\alpha$ vaut 1 ou 3/2). Une tolérance de $`10^{-5}`$ laisse donc une erreur d'au plus $`10^{-5}`$ environ sur $\mathbf{u}^{n+1}$, dans les unités de $\mathbf{u}$.
+
+**La choisir.** Cette erreur d'arrêt s'ajoute à l'erreur d'intégration en temps du pas. Une tolérance trop lâche la laisse dominer, et l'ordre de l'intégrateur est perdu ; une tolérance trop stricte coûte des itérations pour une précision que le pas de temps ne fournit pas de toute façon, et sous le plancher des différences finies (section suivante) elle ne peut pas être atteinte du tout et le pas échoue. Une bonne tolérance se situe bien en dessous de l'erreur d'intégration en temps, mais au-dessus de ce plancher.
+
+**Trois critères.** La boucle peut s'arrêter quand le résidu est petit (l'équation est satisfaite), quand la correction est petite (l'estimation ne bouge plus), ou quand les deux le sont. Un résidu petit est le critère direct. Une correction petite sert dans une situation expliquée plus bas : quand les erreurs d'arrondi maintiennent le résidu au-dessus d'un plancher alors que l'estimation a en fait cessé de changer.
+
+**Pourquoi un budget.** Si les estimations ne convergent pas — un pas de temps trop grand, une estimation de départ trop loin de la solution —, la boucle pourrait tourner sans fin ou dériver. Le budget plafonne le nombre d'itérations. Quand il est épuisé sans que le critère soit atteint, le pas **échoue** avec une erreur plutôt que de rendre un état qui ne satisfait pas l'équation.
+
+## Le jacobien et son calcul
+
+**À quoi il ressemble.** Prenons la diffusion linéaire sur une grille 1D, $`f_i = D \cdot (u_{i-1} - 2 \cdot u_i + u_{i+1}) / \Delta x^2`$. La composante $`f_i`$ ne dépend que de $`u_{i-1}`$, $`u_i`$ et $`u_{i+1}`$ : la ligne $i$ de $J$ n'a que trois entrées non nulles, $`D/\Delta x^2`$, $`-2 \cdot D/\Delta x^2`$ et $`D/\Delta x^2`$, sur la diagonale et à côté. Toutes les autres entrées sont nulles. C'est le cas général : un nœud ne ressent que ses voisins.
+
+**Le calculer sans le demander au modèle.** La colonne $j$ de $J$ est l'effet de l'inconnue $j$ sur l'ensemble de $\mathbf{f}$. On peut la mesurer en déplaçant la seule inconnue $j$ d'une petite quantité $\varepsilon$ et en regardant comment $\mathbf{f}$ réagit :
+
+```math
+J_{:,j} \approx \frac{\mathbf{f}(\mathbf{u} + \varepsilon \cdot \mathbf{e}_j) - \mathbf{f}(\mathbf{u})}{\varepsilon}
+```
+
+où $`\mathbf{e}_j`$ est le vecteur qui vaut 1 en position $j$ et 0 ailleurs. C'est une approximation par **différences finies** : une évaluation de $\mathbf{f}(\mathbf{u})$, puis une par colonne, $N + 1$ évaluations au total. Son avantage : le modèle ne fournit jamais que $\mathbf{f}$, jamais ses dérivées.
+
+**Sa limite de précision.** Le choix de $\varepsilon$ est un compromis. Trop grand, le quotient mesure une pente moyenne sur $\varepsilon$ plutôt que la dérivée, ce qui compte pour un $\mathbf{f}$ non linéaire. Trop petit, les deux valeurs soustraites au numérateur coïncident sur presque tous leurs chiffres : la soustraction ne laisse guère que du bruit d'arrondi, de l'ordre de $`\epsilon_{machine} \approx 2 \cdot 10^{-16}`$ fois la taille de $\mathbf{f}$, que la division par $\varepsilon$ amplifie ensuite. oxiflow utilise $`\varepsilon = 10^{-7}`$, proche de la racine carrée de $`\epsilon_{machine}`$, le point d'équilibre habituel. La part d'arrondi demeure : sur les problèmes très raides, où les entrées de $J$ sont grandes, elle empêche le résidu de descendre sous environ $`10^{-6}`$ dans les tests les plus raides d'oxiflow, même quand le pas est résolu exactement. Ce plancher explique pourquoi la tolérance par défaut des solveurs implicites ($`10^{-5}`$) est plus lâche qu'une tolérance générique, et pourquoi le critère sur la correction existe.
+
+## Recalculer le jacobien ou le garder ?
+
+La méthode de Newton prend la tangente du résidu en l'estimation courante. Pour un $\mathbf{f}$ non linéaire, $J$ dépend de $\mathbf{u}$ : la tangente en $`\mathbf{u}_k`$ n'est pas la tangente en $`\mathbf{u}_0`$. Deux options en découlent.
+
+- **Recalculer $J$ en chaque estimation (Newton complet).** Chaque correction utilise la vraie tangente, et près de la solution l'erreur est à peu près élevée au carré à chaque itération : le nombre de chiffres justes double.
+- **Calculer $J$ une fois, en $`\mathbf{u}_0`$, et le garder (Newton modifié).** Chaque itération économise les $N + 1$ évaluations du jacobien, mais les corrections utilisent une pente qui n'est plus la bonne : elles s'arrêtent avant la solution ou la dépassent, et l'erreur ne diminue que d'un facteur à peu près constant par itération. Ce facteur est l'écart entre la pente gardée et la vraie pente à la solution : plus la solution est loin de $`\mathbf{u}_0`$, plus l'écart est grand et plus la convergence est lente.
+
+**Un exemple.** Euler implicite sur la décroissance non linéaire $u' = -u^2$, depuis $u^n = 1$ avec $\Delta t = 1$ : le pas résout $`R(u) = u^2 + u - 1 = 0`$, de racine $u^{n+1} = 0{,}6180339887\ldots$, et la pente de $R$ vaut $2 \cdot u + 1$.
+
+| Itération | Newton complet : estimation | erreur | Newton modifié (pente gardée à 3) : estimation | erreur |
+|---|---|---|---|---|
+| 1 | 0,666666667 | $`4{,}9 \cdot 10^{-2}`$ | 0,666666667 | $`4{,}9 \cdot 10^{-2}`$ |
+| 2 | 0,619047619 | $`1{,}0 \cdot 10^{-3}`$ | 0,629629630 | $`1{,}2 \cdot 10^{-2}`$ |
+| 3 | 0,618034448 | $`4{,}6 \cdot 10^{-7}`$ | 0,620941930 | $`2{,}9 \cdot 10^{-3}`$ |
+| 4 | 0,618033989 | $`9{,}4 \cdot 10^{-14}`$ | 0,618771660 | $`7{,}4 \cdot 10^{-4}`$ |
+
+Newton complet atteint la précision machine en quatre itérations ; Newton modifié divise l'erreur par 4 environ à chaque itération, parce que la pente gardée (3) diffère d'environ un quart de la vraie pente à la solution ($2{,}24$). Chaque itération de Newton complet coûte en revanche un nouveau jacobien.
+
+Avec la tolérance par défaut des solveurs implicites ($`10^{-5} + 10^{-6} \cdot \lvert u \rvert`$), Newton complet s'arrête après 3 itérations, avec une erreur de $`4{,}6 \cdot 10^{-7}`$ sur $u^{n+1}$ ; Newton modifié s'arrête après 8, avec une erreur de $`3{,}1 \cdot 10^{-6}`$ : toutes deux sous la tolérance, comme le prévoit [Décider quand s'arrêter](#décider-quand-sarrêter), mais pour des coûts très différents.
+
+**Une voie intermédiaire** garde $J$ tant que le résidu diminue assez vite et le recalcule dès que le rapport de deux résidus successifs dépasse un seuil : Newton modifié tant que cela marche, Newton complet quand cela cale.
+
+Sur un $\mathbf{f}$ affine, $J$ est constant : les trois options sont identiques, et la première correction est déjà exacte.
+
+## Exploiter la structure en bande
+
+**D'où vient la bande.** L'exemple de la diffusion se généralise. Un schéma spatial calcule $`f_i`$ à partir de quelques voisins du nœud $i$, son *stencil*. Si le stencil atteint $s$ nœuds de chaque côté — sa demi-largeur : $s = 1$ pour le laplacien centré, jusqu'à 3 pour WENO5 —, alors $`f_i`$ ne dépend que de $`u_{i-s}, \dots, u_{i+s}`$, et toute entrée de $J$ à plus de $s$ places de la diagonale est nulle. Les entrées non nulles forment une **bande** de demi-largeur $k = s$ autour de la diagonale. Avec $d$ composantes par nœud, rangées nœud par nœud (toutes les composantes du nœud 1, puis du nœud 2…), la dépendance à $s$ nœuds voisins couvre plus d'inconnues, et la demi-largeur comptée en inconnues devient
+
+```math
+k = d \cdot (s + 1) - 1
 ```
 
 ![Motif de parcimonie dense vs bande du jacobien](dense-vs-banded.svg)
 
-### Comportement de convergence et de précision — un écart connu
+**Une factorisation moins chère.** Quand la matrice est en bande, éliminer une inconnue ne touche que les entrées de la bande, environ $k^2$ au lieu de $N^2$. La factorisation coûte alors de l'ordre de $`N \cdot k^2`$ opérations au lieu de $N^3$ : pour un stencil fixé, le coût croît linéairement avec le nombre d'inconnues.
 
-**Aucune des deux branches de `theta_method_step_adaptive` ne passe par la boucle de Newton itérée.** Que le chemin creux soit réellement emprunté (`n > sparse_threshold` et une largeur de bande configurée) ou qu'il se replie sur le chemin dense, les deux appellent `theta_method_step` — la fonction à correction unique pré-DD-044 — jamais `theta_method_step_newton`. Concrètement : configurer un `sparse_solver`, quel qu'il soit, renonce silencieusement à l'itération de Newton, sur les deux branches, indépendamment du fait que le système soit finalement résolu creux ou dense. C'est un écart réel et documenté (composition DD-043/DD-044), pas une découverte faite ici : la précision à correction unique est exacte pour un `f` affine, mais seulement précise au premier ordre pour un `f` réellement non linéaire — sans qu'aucun `NewtonNotConverged` ne soit jamais levé pour le signaler, puisque le chemin à correction unique ne vérifie la convergence à aucun moment. Configurer le dispatch creux sur un modèle non linéaire aujourd'hui revient à accepter ce compromis de précision ; il n'existe actuellement aucun moyen d'obtenir à la fois le dispatch creux et Newton itéré dans le même pas.
+**Moins d'évaluations pour le jacobien.** La colonne $j$ d'un $J$ en bande n'a d'entrées non nulles que sur les lignes $j - k$ à $j + k$. Deux colonnes distantes d'au moins $2k + 1$ n'ont donc aucune ligne en commun. Si l'on déplace les deux inconnues en même temps, chaque ligne de $\mathbf{f}$ ne réagit qu'à l'une d'elles : les deux colonnes se lisent sur une seule évaluation. Les colonnes dont les numéros diffèrent d'un multiple de $2k + 1$ sont toujours aussi éloignées : regrouper les colonnes selon leur numéro modulo $2k + 1$ donne $2k + 1$ groupes (les *couleurs*) dont toutes les colonnes peuvent être déplacées ensemble. Le jacobien entier coûte alors $2k + 2$ évaluations de $\mathbf{f}$ au lieu de $N + 1$ — 4 au lieu de 10 001 pour le laplacien centré sur 10 000 nœuds.
 
-### Coût
+```mermaid
+flowchart LR
+    A["f(u) évalué une fois"] --> B["Colonnes regroupées par couleur :\nj mod (2k + 1)"]
+    B --> C["Pour chaque couleur :\ndéplacer toutes ses inconnues ensemble,\nune évaluation de f"]
+    C --> D["Chaque ligne de la bande\nlue pour sa colonne unique"]
+    D --> E["J en bande\nen 2k + 2 évaluations"]
+```
 
-Par assemblage de jacobien : le chemin dense paie $n$ évaluations par différences finies (une perturbation par colonne) ; le chemin bande en paie $2k+1$ (indépendamment de $n$) via la coloration CPR — une économie substantielle dès que $k \ll n$. Par résolution linéaire : le LU dense est en $O(n^3)$ en général ; le LU bande/creux (`faer`) exploite la structure de bande, avec un coût qui dépend de $n$ et $k$ plutôt que de $n$ seul. `sparse_threshold` (100 par défaut) existe précisément parce que les coûts fixes du chemin creux (assemblage des triplets, conversions `faer`) ne valent pas la peine en dessous d'une certaine taille de système — le point de croisement est un réglage ajustable, pas une constante architecturale figée.
+## Comment oxiflow exécute la boucle
 
-### Couche d'abstraction oxiflow
+oxiflow implémente la boucle une seule fois, pour les trois intégrateurs et les deux formats de stockage :
 
-`LinearSolver` (`solver::linear`) et `SparseLinearSolver` (`solver::sparse`, `#[cfg(feature = "sparse")]` uniquement — coût nul sans la feature) sont les deux traits publics ; `NalgebraDenseSolver` et `FaerSparseSolver` leurs implémentations par défaut respectives. `theta_method_step_adaptive`, `banded_jacobian_entries`, et `theta_method_step` lui-même sont `pub(crate)` — atteints uniquement via les trois builders ci-dessus, jamais appelés directement.
+```mermaid
+flowchart TD
+    A["u_0 = u_n\nassembler α·I − c·J en u_0"] --> B["f évalué en u_0"]
+    B --> C["Résidu R(u_k)"]
+    C --> D["Résolution linéaire :\n(α·I − c·J)·δu_k = −R(u_k)"]
+    D --> E["u_k+1 = u_k + δu_k\nf évalué en u_k+1, résidu R(u_k+1)"]
+    E --> F{"Critère atteint ?\n‖R(u_k+1)‖ < tol"}
+    F -->|oui| G["u_n+1 = u_k+1"]
+    F -->|non| H{"Budget restant ?"}
+    H -->|non| I["OxiflowError::NewtonNotConverged\nitérations, dernier résidu"]
+    H -->|oui| J{"JacobianStrategy"}
+    J -->|ModifiedFrozen| C
+    J -->|FullNewton| K["réassembler en u_k+1"]
+    J -->|"ModifiedWithStagnationCheck :\nrapport des résidus au-dessus du seuil"| K
+    J -->|"ModifiedWithStagnationCheck :\nrésidu encore en baisse"| C
+    K --> C
+```
 
-**État de vérification.** `solver::sparse` a été écrit sans toolchain Rust fonctionnelle capable de résoudre le graphe de dépendances propre de `faer` dans cet environnement — la surface d'API exacte de `faer` 0.24 (`SparseColMat::try_new_from_triplets`, `Triplet`, le type d'erreur de `sp_lu()`) est transcrite depuis la documentation et une familiarité générale, pas confirmée par une compilation réelle. À traiter comme provisoire jusqu'à validation par la toolchain de la personne (`cargo build --features sparse`).
+**Critère d'arrêt : `NewtonConvergence`.** Trois variantes, chacune portant la paire `tol_abs`, `tol_rel` de la tolérance ci-dessus, testée après chaque correction :
+
+| Variante | S'arrête quand |
+|---|---|
+| `ResidualOnly` | le résidu est sous la tolérance |
+| `CombinedOr` | le résidu **ou** la correction est sous la tolérance |
+| `CombinedAnd` | le résidu **et** la correction sont sous la tolérance |
+
+`ResidualOnly` ne coûte rien de plus, puisque le résidu est calculé de toute façon. `CombinedOr` permet à la boucle de s'arrêter quand le résidu est retenu par le plancher des différences finies alors que la correction est devenue négligeable. `CombinedAnd` est le plus strict.
+
+**Jacobien : `JacobianStrategy`.** `ModifiedFrozen` (par défaut) est le Newton modifié : le jacobien de $`\mathbf{u}_0`$ pour tout le pas. `FullNewton` le réassemble après chaque correction qui n'a pas atteint le critère. `ModifiedWithStagnationCheck { stagnation_ratio }` est la voie intermédiaire : il le réassemble quand le nouveau résidu dépasse `stagnation_ratio` fois le précédent — avec 0,9, quand le résidu a diminué de moins de 10 % en une itération.
+
+**Ce qui est réutilisé, ce qui ne l'est pas.** La matrice assemblée est conservée d'une correction à l'autre, mais le solveur linéaire la factorise à nouveau à chaque correction. Garder le jacobien économise donc ses $N + 1$ (ou $2k + 2$) évaluations de $\mathbf{f}$, pas la factorisation.
+
+**Conditions aux limites.** Chaque évaluation de $\mathbf{f}$, y compris celles qui construisent $J$, passe par l'ordre contractuel des solveurs, conditions aux limites comprises. Un nœud dont une condition impose la valeur n'est pas une inconnue libre : la condition le remet en place avant que le modèle voie la perturbation, et sa colonne de $J$ est exactement nulle.
+
+## Système dense ou bande
+
+```mermaid
+flowchart TD
+    A["Pas implicite"] --> B{"with_sparse_solver\nconfiguré ?"}
+    B -->|non| D["Chemin dense"]
+    B -->|oui| C{"with_jacobian_bandwidth fourni\net N > sparse_threshold ?"}
+    C -->|non| D
+    C -->|oui| E["Chemin bande"]
+    D --> F["J par N + 1 évaluations de f\nmatrice complète\nNalgebraDenseSolver : LU dense"]
+    E --> G["J par 2k + 2 évaluations, couleurs\nseule la bande est stockée\nFaerSparseSolver : LU creuse"]
+    F --> H["Même boucle de Newton, mêmes réglages"]
+    G --> H
+```
+
+- **Chemin dense**, toujours disponible : la matrice complète, factorisée par le `LinearSolver` du solveur, `NalgebraDenseSolver` (la factorisation LU de `nalgebra`) par défaut, remplaçable par `with_linear_solver`.
+- **Chemin bande**, avec la feature `sparse` : seule la bande est calculée et stockée, et elle est factorisée par `FaerSparseSolver` (la factorisation LU creuse de `faer`). Il n'est emprunté que si trois conditions sont réunies :
+  1. un solveur bande est configuré, `with_sparse_solver(Box::new(FaerSparseSolver))` ;
+  2. la demi-largeur de la bande est déclarée, `with_jacobian_bandwidth` : oxiflow ne devine pas la structure du modèle, on la lui indique ;
+  3. le système a plus de `sparse_threshold` inconnues (100 par défaut, `with_sparse_threshold`) : pour un petit système, la gestion du stockage en bande coûte plus qu'une petite factorisation dense. La valeur 100 est un défaut, pas un point de bascule mesuré.
+
+**Quelle demi-largeur déclarer.** Pour un état scalaire, la demi-largeur $s$ du stencil du schéma, donnée par le `stencil_radius()` du schéma de flux (DA-039) ; pour un état à $d$ composantes, $`d \cdot (s + 1) - 1`$. Une demi-largeur déclarée plus petite que la vraie fait perdre silencieusement des entrées de $J$ : les corrections sont alors calculées avec une matrice fausse et convergent lentement, voire pas du tout. Elle doit couvrir le stencil le plus large du modèle.
+
+## Calculer le jacobien en parallèle
+
+Les évaluations de $\mathbf{f}$ qui construisent $J$ sont indépendantes les unes des autres : une par colonne sur le chemin dense, une par couleur sur le chemin bande. Avec la feature `parallel`, elles peuvent être réparties sur plusieurs fils d'exécution du processeur. Répartir le travail a un coût fixe (lancer les tâches, attendre qu'elles finissent toutes) : cela ne paie que si chaque tâche est assez coûteuse.
+
+Chaque solveur implicite porte un seuil (`with_parallel_threshold`, 256 par défaut), comparé au nombre d'inconnues $N$ : en dessous, les évaluations s'enchaînent l'une après l'autre. Les calculs parallèle et séquentiel donnent des jacobiens identiques bit à bit.
+
+Que le seuil soit le bon dépend surtout du coût d'une évaluation de $\mathbf{f}$, pas de $N$. Sur le calcul de référence de v0.10.0, une colonne de Langmuir à deux espèces, dont le $\mathbf{f}$ est coûteux, va environ deux fois plus vite en parallèle sur le chemin dense dès 64 inconnues, alors qu'une diffusion 1D, dont le $\mathbf{f}$ coûte quelques opérations par nœud, reste 6 % plus lente en parallèle à 512 nœuds. Sur le chemin bande, il n'y a que $2k + 1$ tâches à répartir, et le parallélisme reste limité à toute taille : gardez-le séquentiel en dessous d'environ $10^4$ nœuds (`with_parallel_threshold(usize::MAX)`). [Abaques de dispatch](Dispatch-abaques#French) donne les points de bascule mesurés.
+
+## D'où viennent les réglages
+
+Un solveur construit par `new()` sans autre appel utilise les réglages **zéro-config**, les valeurs par défaut ci-dessous. Chaque builder change un réglage et laisse les autres à leur valeur par défaut. Avec les features `sparse` et `serde`, les réglages peuvent venir à la place d'un fichier de configuration, par `IntegratorSpec`, dont les champs absents prennent les mêmes valeurs par défaut.
+
+| Réglage | Par défaut |
+|---|---|
+| Critère d'arrêt | `ResidualOnly`, `tol_abs` $`= 10^{-5}`$, `tol_rel` $`= 10^{-6}`$ |
+| Stratégie de jacobien | `ModifiedFrozen` |
+| Budget | 1 itération |
+| Chemin bande | désactivé (pas de solveur bande) ; seuil 100 inconnues |
+| Jacobien parallèle | seuil 256 inconnues |
+
+Un budget d'une itération avec un jacobien gardé, c'est exactement la correction unique que faisait oxiflow avant que Newton soit itéré (DD-044). Il est exact quand $\mathbf{f}$ est affine, puisqu'une correction atteint alors la solution ; sur un $\mathbf{f}$ non linéaire, il signale `NewtonNotConverged` au lieu de rendre en silence un état non convergé. Pour un modèle non linéaire, augmentez le budget par `with_max_newton_iterations` et, si la convergence est lente, passez à `JacobianStrategy::FullNewton`.
+
+`NewtonConvergence::default()`, avec `tol_abs` $`= 10^{-8}`$, est un point de départ générique plus strict ; aucun solveur ne l'utilise s'il n'est pas passé à `with_newton_convergence`.
+
+## Quand Newton ne converge pas
+
+`OxiflowError::NewtonNotConverged { iterations, residual }` indique le budget dépensé et la taille du dernier résidu. Ce qu'il faut regarder, dans l'ordre :
+
+1. **Un budget d'une itération sur un modèle non linéaire**, le cas le plus courant : augmentez `with_max_newton_iterations`.
+2. **Un résidu qui baisse lentement** avec le jacobien gardé : passez à `FullNewton` ou à `ModifiedWithStagnationCheck`.
+3. **Un résidu bloqué à une petite valeur** ($`10^{-6}`$ à $`10^{-5}`$) sur un problème très raide : le plancher des différences finies ; utilisez `CombinedOr`, ou relâchez `tol_abs`.
+4. **Un résidu qui grandit** : l'estimation de départ $`\mathbf{u}^n`$ est trop loin de $\mathbf{u}^{n+1}$ pour que les tangentes y mènent ; réduisez $\Delta t$.
+
+Un système linéaire qui ne peut pas être factorisé (matrice singulière) arrête le pas sur `OxiflowError::PreconditionFailed` ; un état non fini après le pas est intercepté par la boucle en temps (`OxiflowError::SolverDivergence`, voir [Intégration temporelle](Temporal-integration#French)).
