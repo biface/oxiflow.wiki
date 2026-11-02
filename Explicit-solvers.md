@@ -27,14 +27,14 @@ An explicit method approximates that integral of the slope with what it can comp
 **General form.** A Runge–Kutta method with $s$ stages computes, for $i = 1, \dots, s$,
 
 ```math
-\mathbf{k}_i = \mathbf{f}\left( \mathbf{u}^n + \Delta t \cdot \sum_{j<i} a_{ij} \cdot \mathbf{k}_j, \; t^n + c_i \cdot \Delta t\right)
+\mathbf{k}_i = \mathbf{f}\left(\mathbf{u}^n + \Delta t \cdot \sum_{j=1}^{i-1} a_{ij} \cdot \mathbf{k}_j, \; t^n + c_i \cdot \Delta t\right)
 ```
 
 ```math
 \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \sum_{i=1}^{s} b_i \cdot \mathbf{k}_i
 ```
 
-Each stage only uses the stages before it ($j < i$): this is what makes the method explicit.
+Each stage only uses the stages before it ($`j = 1, \dots, i-1`$): this is what makes the method explicit.
 
 **Why a tableau.** These two formulas describe every Runge–Kutta method; what tells one method from another is only a set of numbers: the nodes $`c_i`$ (where in the step each slope is sampled), the coefficients $`a_{ij}`$ (how each predicted point is built from the slopes already known) and the weights $`b_i`$ (how the slopes are averaged). Butcher's tableau arranges them in a fixed grid:
 
@@ -262,14 +262,14 @@ Une méthode explicite approche cette intégrale de la pente avec ce qu'elle sai
 **Forme générale.** Une méthode de Runge–Kutta à $s$ étages calcule, pour $i = 1, \dots, s$,
 
 ```math
-\mathbf{k}_i = \mathbf{f}\left(\mathbf{u}^n + \Delta t \cdot \sum_{j<i} a_{ij} \cdot \mathbf{k}_j, \; t^n + c_i \cdot \Delta t\right)
+\mathbf{k}_i = \mathbf{f}\left(\mathbf{u}^n + \Delta t \cdot \sum_{j=1}^{i-1} a_{ij} \cdot \mathbf{k}_j, \; t^n + c_i \cdot \Delta t\right)
 ```
 
 ```math
 \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t \cdot \sum_{i=1}^{s} b_i \cdot \mathbf{k}_i
 ```
 
-Chaque étage n'utilise que les étages qui le précèdent ($j < i$) : c'est ce qui rend la méthode explicite.
+Chaque étage n'utilise que les étages qui le précèdent ($`j = 1, \dots, i-1`$) : c'est ce qui rend la méthode explicite.
 
 **Pourquoi un tableau.** Ces deux formules décrivent toutes les méthodes de Runge–Kutta ; ce qui distingue une méthode d'une autre n'est qu'un ensemble de nombres : les nœuds $`c_i`$ (où, dans le pas, chaque pente est échantillonnée), les coefficients $`a_{ij}`$ (comment chaque point prédit est construit à partir des pentes déjà connues) et les poids $`b_i`$ (comment les pentes sont moyennées). Le tableau de Butcher les range dans une grille fixe :
 
