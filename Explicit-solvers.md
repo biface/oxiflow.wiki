@@ -27,7 +27,7 @@ An explicit method approximates that integral of the slope with what it can comp
 **General form.** A Runge–Kutta method with $s$ stages computes, for $i = 1, \dots, s$,
 
 ```math
-\mathbf{k}_i = \mathbf{f}\left(\mathbf{u}^n + \Delta t \cdot \sum_{j<i} a_{ij} \cdot \mathbf{k}_j, \; t^n + c_i \cdot \Delta t\right)
+\mathbf{k}_i = \mathbf{f}\left( \mathbf{u}^n + \Delta t \cdot \sum_{j<i} a_{ij} \cdot \mathbf{k}_j, \; t^n + c_i \cdot \Delta t\right)
 ```
 
 ```math
