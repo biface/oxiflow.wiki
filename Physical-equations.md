@@ -245,7 +245,7 @@ The first equation conserves the volume of water, the second its momentum (mass 
 
 **With oxiflow.** The lahar model (`rsc/models/lahar_*.rs`, four conserved fields in a `VectorField`) defines its own `FluxDivergenceOperator`: a Rusanov flux on a reconstruction limited by MinMod ([Spatial integrators](Spatial-integrators#monotonicity-and-godunovs-theorem)). The reference example runs a lahar down a 4 km channel into a 15 m deep lake: channel and lake are two domains on their own grids, advanced together by `MultiDomainOrchestrator` and coupled only through two `CouplingOperator`s that carry the outflow of the channel across the lip into the lake. Explicit Euler advances both with a step of 0.1 s, at a Courant number of about 0.3. The example checks that mass and solids pass from one grid to the other without loss, and that the bore in the lake obeys the Rankine–Hugoniot jump conditions, the conservation laws written across a jump.
 
-Example: `lahar_lake_wave`.
+Example: [lahar into a lake](Example-lahar-lake-wave#English), `lahar_lake_wave`.
 
 ### Resistive magnetic diffusion
 
@@ -625,7 +625,7 @@ La première équation conserve le volume d'eau, la seconde sa quantité de mouv
 
 **Avec oxiflow.** Le modèle de lahar (`rsc/models/lahar_*.rs`, quatre champs conservés dans un `VectorField`) définit son propre `FluxDivergenceOperator` : un flux de Rusanov sur une reconstruction limitée par MinMod ([Intégrateurs spatiaux](Spatial-integrators#monotonie-et-théorème-de-godunov)). L'exemple de référence fait descendre un lahar dans un chenal de 4 km jusqu'à un lac de 15 m de profondeur : chenal et lac sont deux domaines sur leurs propres grilles, avancés ensemble par `MultiDomainOrchestrator` et couplés seulement par deux `CouplingOperator`, qui font passer le débit sortant du chenal par-dessus la lèvre dans le lac. Euler explicite fait avancer les deux avec un pas de 0,1 s, à un nombre de Courant voisin de 0,3. L'exemple vérifie que la masse et les solides passent d'une grille à l'autre sans perte, et que le ressaut dans le lac respecte les relations de saut de Rankine–Hugoniot, les lois de conservation écrites à travers un saut.
 
-Exemple : `lahar_lake_wave`.
+Exemple : [lahar dans un lac](Example-lahar-lake-wave#French), `lahar_lake_wave`.
 
 ### Diffusion magnétique résistive
 

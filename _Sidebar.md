@@ -22,6 +22,7 @@
 - [Burgers boundary layer](Example-burgers-boundary-layer#English)
 - [Terzaghi consolidation](Example-consolidation-1d#English)
 - [Magnetic diffusion](Example-magnetic-diffusion-1d#English)
+- [Lahar into a lake](Example-lahar-lake-wave#English)
 
 **Performance**
 - [Dispatch abaques](Dispatch-abaques#English)
@@ -52,6 +53,7 @@
 - [Couche limite de Burgers](Example-burgers-boundary-layer#French)
 - [Consolidation de Terzaghi](Example-consolidation-1d#French)
 - [Diffusion magnétique](Example-magnetic-diffusion-1d#French)
+- [Lahar dans un lac](Example-lahar-lake-wave#French)
 
 **Performance**
 - [Abaques de dispatch](Dispatch-abaques#French)
