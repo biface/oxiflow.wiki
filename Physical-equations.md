@@ -270,7 +270,7 @@ It is derived from Maxwell's equations when the displacement current is neglecte
 
 **With oxiflow.** One context value, the Laplacian of $B$, scaled by $\eta$; `Dirichlet` conditions at the surface and the far face. BDF2 with steps of $10^{-5}$ s, four times the explicit limit, checked against the exact solution for a thick conductor and against the scaling of the penetration depth.
 
-Example: `magnetic_diffusion_1d`.
+Example: [magnetic diffusion](Example-magnetic-diffusion-1d#English), `magnetic_diffusion_1d`.
 
 ### Viscous Burgers equation
 
@@ -650,7 +650,7 @@ Elle se déduit des équations de Maxwell en négligeant le courant de déplacem
 
 **Avec oxiflow.** Une seule valeur de contexte, le laplacien de $B$, multiplié par $\eta$ ; des conditions `Dirichlet` à la surface et à la face opposée. BDF2 à pas de $10^{-5}$ s, quatre fois la limite explicite, comparé à la solution exacte pour un conducteur épais et à la loi d'échelle de la profondeur de pénétration.
 
-Exemple : `magnetic_diffusion_1d`.
+Exemple : [diffusion magnétique](Example-magnetic-diffusion-1d#French), `magnetic_diffusion_1d`.
 
 ### Équation de Burgers visqueuse
 
