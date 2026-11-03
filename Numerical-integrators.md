@@ -37,7 +37,7 @@ The alternative, discretising space and time together (space-time finite element
 
 ## Mathematical formulation
 
-**Semi-discretisation.** With $N$ unknowns gathered in a vector $`\mathbf{u}(t) = (u_1, \dots, u_N)^\top`$, the spatial scheme produces a function $\mathbf{f}$ such that
+**Semi-discretisation.** With $N$ unknowns gathered in a vector $`\mathbf{u}(t) = (u_1, \dots, u_N)^\top`$ (the exponent $\top$, read *transpose*, turns the row in which the list is written into a column: by convention, a vector that a matrix multiplies is a column), the spatial scheme produces a function $\mathbf{f}$ such that
 
 ```math
 \frac{d\mathbf{u}}{dt} = \mathbf{f}(\mathbf{u}, t), \qquad f_i(\mathbf{u}, t) = S_i(\mathbf{u}, t) - (\nabla \cdot F)_i(\mathbf{u})
@@ -202,7 +202,7 @@ L'autre voie, discrétiser l'espace et le temps ensemble (éléments finis espac
 
 ## Formulation mathématique
 
-**Semi-discrétisation.** Avec $N$ inconnues rassemblées dans un vecteur $`\mathbf{u}(t) = (u_1, \dots, u_N)^\top`$, le schéma spatial produit une fonction $\mathbf{f}$ telle que
+**Semi-discrétisation.** Avec $N$ inconnues rassemblées dans un vecteur $`\mathbf{u}(t) = (u_1, \dots, u_N)^\top`$ (l'exposant $\top$, lu *transposée*, change la ligne dans laquelle la liste est écrite en une colonne : par convention, un vecteur qu'une matrice multiplie est une colonne), le schéma spatial produit une fonction $\mathbf{f}$ telle que
 
 ```math
 \frac{d\mathbf{u}}{dt} = \mathbf{f}(\mathbf{u}, t), \qquad f_i(\mathbf{u}, t) = S_i(\mathbf{u}, t) - (\nabla \cdot F)_i(\mathbf{u})

@@ -389,7 +389,13 @@ No public API exposes `dx`, `nx`, or raw indices <sup>[[INV-1]](#fem-invariants)
  
 Tensors of rank higher than 4 are outside the project scope. They may be contributed by third-party execution frameworks.
  
-Covariant transformation semantics (`D'_ij = J_ik · D_kl · J_jl^T`) belong to `DiscreteOperator` <sup>[[INV-2]](#fem-invariants)</sup>, not to the data container.
+How a tensor changes when the coordinates change belongs to `DiscreteOperator` <sup>[[INV-2]](#fem-invariants)</sup>, not to the data container. A rank-2 tensor $D$ (an anisotropic diffusivity, for instance, a table $`D_{kl}`$ whose two indices $k$ and $l$ run over the space directions) expressed in new coordinates becomes
+
+```math
+D'_{ij} = \sum_{k} \sum_{l} J_{ik} \cdot D_{kl} \cdot J_{jl}
+```
+
+where $`J_{ik}`$, the Jacobian matrix of the change of coordinates, says how much the new coordinate $i$ varies when the old coordinate $k$ does. In matrix notation, $`D' = J \cdot D \cdot J^\top`$, the exponent $\top$ (transpose) swapping the rows and columns of $J$. A finite-element operator applies this formula to map a reference cell onto each cell of the mesh; the container only stores the numbers.
  
 ---
  
@@ -805,7 +811,13 @@ Aucune API publique n'expose `dx`, `nx` ou des indices bruts <sup>[[INV-1]](#inv
  
 Les tenseurs de rang supérieur à 4 ne sont pas dans le périmètre des travaux. Ils peuvent faire l'objet d'un apport en tierce partie dans des cadres d'exécution dédiés.
  
-La sémantique de transformation covariante (`D'_ij = J_ik · D_kl · J_jl^T`) appartient à `DiscreteOperator` <sup>[[INV-2]](#invariants-fem)</sup>, pas au conteneur de données.
+La façon dont un tenseur change quand les coordonnées changent appartient à `DiscreteOperator` <sup>[[INV-2]](#invariants-fem)</sup>, pas au conteneur de données. Un tenseur d'ordre 2 $D$ (une diffusivité anisotrope, par exemple, un tableau $`D_{kl}`$ dont les deux indices $k$ et $l$ parcourent les directions de l'espace) exprimé dans de nouvelles coordonnées devient
+
+```math
+D'_{ij} = \sum_{k} \sum_{l} J_{ik} \cdot D_{kl} \cdot J_{jl}
+```
+
+où $`J_{ik}`$, la matrice jacobienne du changement de coordonnées, dit de combien varie la nouvelle coordonnée $i$ quand l'ancienne coordonnée $k$ varie. En notation matricielle, $`D' = J \cdot D \cdot J^\top`$, l'exposant $\top$ (transposée) échangeant les lignes et les colonnes de $J$. Un opérateur d'éléments finis applique cette formule pour envoyer une cellule de référence sur chaque cellule du maillage ; le conteneur ne fait que stocker les nombres.
  
 ---
  

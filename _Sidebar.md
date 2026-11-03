@@ -15,6 +15,9 @@
 - [Spatial integrators](Spatial-integrators#English)
 - [Boundary conditions](Boundary-conditions#English)
 
+**Reference examples**
+- [Competitive frontal analysis](Example-competitive-frontal-analysis#English)
+
 **Performance**
 - [Dispatch abaques](Dispatch-abaques#English)
 
@@ -36,6 +39,9 @@
   - [Machinerie de résolution](Solving-machinery#French)
 - [Intégrateurs spatiaux](Spatial-integrators#French)
 - [Conditions aux limites](Boundary-conditions#French)
+
+**Exemples de référence**
+- [Analyse frontale compétitive](Example-competitive-frontal-analysis#French)
 
 **Performance**
 - [Abaques de dispatch](Dispatch-abaques#French)

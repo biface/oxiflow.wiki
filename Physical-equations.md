@@ -3,750 +3,755 @@
 
 🇬🇧 English | [🇫🇷 Français](#French)
 
+oxiflow solves physical problems from very different fields with one machinery. This page explains why that is possible: every problem is first written in the same mathematical form, then that form is turned into something a computer can advance in time. It is written for a reader who can read an equation but does not know the physics behind it; each symbol is explained where it first appears.
+
+- [Canonical form](#canonical-form)
+- [Physical domains](#physical-domains)
+- [Second-order systems in time](#second-order-systems-in-time)
+- [Numerical stability](#numerical-stability)
+- [Where to go next](#where-to-go-next)
+
 ---
 
 ## Canonical form
 
-Every problem solved by oxiflow is expressed as a balance between how a field changes in time and what happens to it in space:
+### Fields, positions and rates of change
 
-$$\gamma\ \frac{\partial u}{\partial t} + \delta\ \frac{\partial^2 u}{\partial t^2} = f(u, \mathbf{x}, t), \qquad f(u, \mathbf{x}, t) = S(u, \mathbf{x}, t) - \nabla \cdot F(u, \nabla u)$$
+A **field** is a quantity that has a value at every point of a region and at every time: the temperature in a metal bar, the concentration of a dissolved substance in a column, the depth of water in a channel. It is written $u(\mathbf{x}, t)$:
 
-where:
-- $u(\mathbf{x}, t)$ — primary field (concentration, temperature, velocity…), $\mathbf{x}$ scalar in 1D, vector in $n$ dimensions
-- $F$ — flux tensor (advective, diffusive, dispersive)
-- $S$ — source or reaction term
-- $f(u, \mathbf{x}, t)$ — everything on the right-hand side, collapsed into one term: source *minus* flux divergence, never their sum
-- $\gamma, \delta$ — plain coefficients selecting the time order (distinct from any domain-specific $\alpha$, $\beta$ used below, e.g. thermal diffusivity or a stiffness modulus): $\delta = 0$ for the first-order case every domain below reduces to; $\delta \ne 0$ for a genuinely second-order-in-time phenomenon (e.g. acoustic or elastic waves, [structural dynamics](#structural-dynamics--second-order-systems) below)
+- $t$ is time, in seconds unless stated otherwise;
+- $\mathbf{x}$ is the position. Bold letters denote **vectors**, lists of numbers with a direction: in three dimensions $\mathbf{x} = (x, y, z)$, the three coordinates of a point. In one dimension, along a bar or a column, the position is a single number $x$ (or $z$ for a depth or a height).
 
-### What oxiflow actually integrates
+The field changes with both position and time. Its **partial derivative** with respect to time, $\partial u / \partial t$, is its rate of change at a fixed position: how fast the temperature rises at one point of the bar, other variables held constant. The symbol $\partial$ (a rounded d) says that the function depends on several variables and only one of them varies. Likewise $\partial u / \partial x$ is the slope of the field along $x$ at a fixed time, and $`\partial^2 u / \partial x^2`$, the derivative of that slope, measures its **curvature**: positive where the profile is hollow, negative where it is humped.
 
-No integrator in oxiflow ([Explicit](Explicit-solvers) or [Implicit](Implicit-solvers) solvers) resolves the $\delta \ne 0$ case directly. Every second-order-in-time system is reduced to a first-order one *before* it ever reaches a solver, by introducing the velocity as an auxiliary field $w = \partial u/\partial t$:
+### A conservation law
 
-$$\frac{\partial u}{\partial t} = w, \qquad \frac{\partial w}{\partial t} = \frac{1}{\delta}\Big(f(u, \mathbf{x}, t) - \gamma w\Big)$$
+Most physical laws used here express the **conservation** of a quantity (mass, heat, momentum): it cannot appear or vanish, it can only move or be transformed. Their common form is
 
-Stacking $\mathbf{u} = (u, w)^\top$ turns this back into the same shape every solver already expects:
+```math
+\frac{\partial u}{\partial t} + \nabla \cdot F = S
+```
 
-$$\frac{\partial \mathbf{u}}{\partial t} = f(\mathbf{u}, \mathbf{x}, t)$$
+and it reads: *the rate at which the amount changes at a point, plus what flows away from that point, equals what is created there.*
 
-This is why, throughout the sections below, the same symbol $f(u, \mathbf{x}, t)$ names both the genuinely first-order case ($\delta=0$, $u$ a single field) and the reduced form of a second-order one ($\delta\ne0$, $u \to \mathbf{u} = (u, w)^\top$) — the integrator never distinguishes the two once the reduction is done.
+- $u$ is the **density** of the conserved quantity: an amount per unit volume (moles per litre, joules per cubic metre).
+- $F$ is its **flux**: the amount that crosses a unit area per unit time. It has a direction, so in several dimensions it is a vector. In one dimension it is a number whose sign gives the direction: positive when the quantity flows towards increasing $x$.
+- $\nabla \cdot F$ (read *divergence of F*) is the net amount leaving a point per unit volume and per unit time, explained below. In one dimension it is simply $\partial F / \partial x$: if the flux grows along $x$, more leaves on the right than enters on the left, and the amount in between decreases.
+- $S$ is a **source**: an amount created (positive) or destroyed (negative) per unit volume and per unit time, by a chemical reaction, a heater, an injection.
 
 ### The ∇ operator
 
-$\nabla$ is simply the differential operator $\left(\dfrac{\partial}{\partial x}, \dfrac{\partial}{\partial y}, \dfrac{\partial}{\partial z}\right)$ — a vector *of derivatives*, not a single derivative. It is the same operator every time it appears below; what changes is how it is combined with what it acts on:
+$\nabla$ (read *nabla*) is the list of the three partial derivatives in space, $(\partial / \partial x, \partial / \partial y, \partial / \partial z)$. It is a vector *of derivatives*, waiting to be applied to something. Three combinations appear on this page:
 
-- Applied directly to a scalar $u$: $\nabla u$ — the **gradient**, a *vector* (points toward steepest increase).
-- Applied via a dot product to a vector $F$: $\nabla\cdot F$ — the **divergence**, a *scalar* (net outflow per unit volume, reduces $F$'s rank by one).
-- Applied via a dot product to a gradient: $\nabla\cdot\nabla u = \nabla^2 u$ — the **Laplacian**, a *scalar* (net curvature — diffusion without an explicit flux term to name).
+- Applied to a field $u$, it gives the **gradient** $\nabla u = (\partial u / \partial x, \partial u / \partial y, \partial u / \partial z)$, a vector that points where $u$ increases fastest, with a length equal to that rate of increase.
+- Combined with a vector $`F = (F_x, F_y, F_z)`$ by a **dot product** (multiply the matching components and add), it gives the **divergence** $`\nabla \cdot F = \partial F_x / \partial x + \partial F_y / \partial y + \partial F_z / \partial z`$, a single number: what flows out of a small volume around the point, minus what flows in, per unit volume.
+- Applied twice, divergence of the gradient, it gives the **Laplacian** $`\nabla^2 u = \nabla \cdot \nabla u`$, in one dimension the curvature $`\partial^2 u / \partial x^2`$.
 
-| $u$ | $F$ | $\nabla \cdot F$ |
-|---|---|---|
-| scalar (concentration, temperature) | vector (matter flux, heat flux) | scalar |
-| vector (velocity, magnetic field) | rank-2 tensor (stress, Maxwell) | vector |
+When the field is itself a vector, a velocity for instance, its flux has one vector per component, a table of numbers indexed by two directions, called a **tensor** (here of rank 2, for its two indices). The divergence then applies row by row and gives a vector. The [shallow-water equations](#free-surface-flow-shallow-water) below are the example on this page.
 
-$F(u, \nabla u)$ reads as *the flux depends on the state and its gradient* — covering both advection ($F \propto u$) and diffusion ($F \propto \nabla u$) in one notation.
+### Two fluxes found everywhere
 
-**A notation caveat, since it can genuinely confuse.** $u$ denotes a scalar field in most domains below (concentration, temperature) but a vector field in a few (velocity components, magnetic field, the $(u, w)^\top$ displacement/velocity pair) — the same symbol, same-looking equations, different rank. Where $u$ is scalar, $\nabla u$ is unambiguously a vector and $\nabla\cdot F$ a scalar, exactly as above. Where $u$ is itself a vector, $\nabla u$ becomes a rank-2 tensor and $F(u,\nabla u)$ a divergence of that tensor — the [Saint-Venant](#free-surface-flow--shallow-water-saint-venant) system below is the clearest concrete example of this second case.
+Two kinds of flux appear in almost every domain below.
 
-### Common numerical structure
+- **Advection**: the quantity is carried by a flow of velocity $\mathbf{v}$ (in m/s), and $F = \mathbf{v} \cdot u$. In one dimension, a concentration of 2 mol/m³ carried at 1 mm/s gives a flux of $2 \cdot 10^{-3}$ mol per square metre and per second, proportional to both.
+- **Diffusion**: the quantity spreads from where there is more of it to where there is less, at a rate proportional to the slope, $F = -D \cdot \nabla u$. The minus sign makes it flow down the slope. $D$ is the **diffusivity**, in m²/s; the same law is called Fick's law for matter, Fourier's law for heat. With a constant $D$, the divergence of this flux is $-D \cdot \nabla^2 u$, so diffusion makes a hollow profile fill up and a humped one flatten.
 
-Whatever the physics, the discrete structure is always the same:
+Adding the two gives the **advection–diffusion** equation, in one dimension
 
-```
-u          →  field discretised on mesh nodes
-∇u         →  gradient approximated at faces (FD, FV, FEM)
-∇·F        →  flux balance at faces → nodal value
-f(u,x,t)   →  S − ∇·F, assembled into a single right-hand side
-∂u/∂t      →  time integrator (Euler, Runge-Kutta, Dormand-Prince…)
+```math
+\frac{\partial u}{\partial t} + \frac{\partial}{\partial x}\left(v \cdot u - D \cdot \frac{\partial u}{\partial x}\right) = S
 ```
 
-The sections below show, for eight physical domains, how the original equation transforms into this single form — each ending with the explicit pair $u(\mathbf{x},t)$/$f(u,\mathbf{x},t)$ that is what actually gets discretised in space and integrated in time.
+### Other ways to write a physical law
+
+The conservation form is not the only one, and the choice is not neutral:
+
+- **Non-conservative (advective) form.** With a constant velocity, $`\partial (v \cdot u) / \partial x = v \cdot \partial u / \partial x`$, and the advection–diffusion equation can be written $`\partial u / \partial t + v \cdot \partial u / \partial x = D \cdot \partial^2 u / \partial x^2 + S`$. Both forms say the same thing where $u$ is smooth; at a jump (a shock, a concentration front) only the conservation form keeps the right front speed ([Spatial integrators](Spatial-integrators#conservation-laws)). oxiflow accepts both: a model computes its right-hand side as it wishes, and several reference examples use the advective form where nothing jumps.
+- **Second order in time.** Waves and vibrations involve an acceleration, $`\partial^2 u / \partial t^2`$. oxiflow rewrites them as first-order systems; see [Second-order systems in time](#second-order-systems-in-time).
+- **Energy (variational) form.** A structure at rest takes the shape that minimises its energy; a law can be written as that minimisation instead of a balance. This is the natural starting point of finite elements, which arrive with the v0.11.0 and v0.12.0 milestones; it is not oxiflow's entry point today.
+- **Steady problems.** When nothing changes in time, $\partial u / \partial t = 0$ and the law becomes an equation in space alone. oxiflow has no dedicated steady solver: it reaches a steady state by advancing in time until the solution stops changing, with large implicit steps (the graded bar of the heat example does this).
+
+oxiflow starts from the conservation form, first order in time, because it fits the method of lines ([Numerical integrators](Numerical-integrators#English)): space is discretised first, and what remains is a set of ordinary differential equations in time that any of its integrators can advance.
+
+### What oxiflow integrates
+
+Moving the flux to the right-hand side gives
+
+```math
+\frac{\partial u}{\partial t} = f, \qquad f = S - \nabla \cdot F
+```
+
+$f$ collects everything but the time derivative: source *minus* divergence. Once space is discretised on $N$ nodes, the field becomes the list of its $N$ nodal values, written in bold $\mathbf{u}$, and the equation becomes $d\mathbf{u}/dt = \mathbf{f}(\mathbf{u}, t)$: one ordinary differential equation per node (the $d$ is now straight, since only time remains as a variable).
+
+In oxiflow, $\mathbf{f}$ is what `PhysicalModel::compute_physics` returns. The ingredients it needs (a gradient, a Laplacian, a coefficient that varies along the bar, a measured feed) are computed beforehand by context calculators and handed to the model by name, as `ContextVariable`s ([DA-012](https://github.com/biface/oxiflow/issues/12)); a model whose flux is a standard advection–diffusion can instead be built from a flux scheme with `DiscretizedModel` ([Spatial integrators](Spatial-integrators#English)). The state holds one value per node (`ScalarField`), or several when the problem has several fields (`VectorField`, one column per field).
+
+```mermaid
+flowchart TD
+    A["Physical phenomenon\nheat, solute, water, field"] --> B["Conservation law\n∂u/∂t + ∇·F = S"]
+    B --> C["Right-hand side\nf = S − ∇·F"]
+    C --> D["Terms as context variables\ngradient, Laplacian, coefficients, data"]
+    C --> E["or a flux scheme\nDiscretizedModel"]
+    D --> F["PhysicalModel::compute_physics\nreturns f at every node"]
+    E --> F
+    F --> G["Boundary conditions\nBoundary-conditions page"]
+    G --> H["Time integrator\nexplicit or implicit"]
+```
+
+### Each term, its numerical difficulty
+
+The physics changes from one domain to the next, but the same few terms come back, each with its own difficulty:
+
+| Term | Typical form | Numerical difficulty | What it dictates |
+|---|---|---|---|
+| Diffusion | $`D \cdot \partial^2 u / \partial x^2`$ | stiffness: an explicit step must be shorter than $`\Delta x^2 / (2 \cdot D)`$, which shrinks fast with the grid spacing $\Delta x$ | implicit integrators for fine grids or long times |
+| Advection | $`v \cdot \partial u / \partial x`$ | fronts that a centred scheme turns into oscillations; an explicit step limited by $\Delta x / \lvert v \rvert$ | upwind, limited or WENO schemes; Courant–Friedrichs–Lewy condition |
+| Reaction | $k \cdot u$, $u \cdot v^2$ | its own time scale, $1/k$, sometimes much shorter than the others | step size, or an implicit integrator |
+| Nonlinearity | $u \cdot \partial u / \partial x$, $K(u)$ | the right-hand side is not proportional to $u$; an implicit step needs Newton's method | [Solving machinery](Solving-machinery#English) |
+| Several fields | $(u, v)$, $(h, h \cdot u)$ | coupled equations on one grid, or on several grids | `VectorField`; several domains and a coupling |
 
 ---
 
-## Chromatographic transport
+## Physical domains
 
-**Phenomenon.** A solute injected into a packed column is carried by the mobile phase (advection) while spreading longitudinally (axial dispersion) and exchanging with the stationary phase (adsorption). This is oxiflow's reference validation case, inherited from the [chromatography](https://github.com/biface/chromatography/) project and reformulated on the generic engine.
+Each domain below follows the same plan: the phenomenon, its equation with every symbol explained, the same equation in canonical form, what makes it hard numerically, and how oxiflow solves it. Seven domains have a reference example in the crate; two are covered by the canonical form without an example, and their section says how they could be modelled. The parameters and results quoted for the seven come from those examples as they are coded in oxiflow.
 
-**Original equation** (mass balance on the mobile phase, 1D column):
+### Chromatographic transport
 
-$$\frac{\partial c}{\partial t} + v\frac{\partial c}{\partial z} = D_{ax}\frac{\partial^2 c}{\partial z^2} - F_{\text{ads}}(c)$$
+**Phenomenon.** A chromatography column is a tube packed with porous grains. A liquid, the **mobile phase**, flows through it and carries dissolved substances, the **solutes**. Each solute sticks to the grains (it **adsorbs**) and comes off again, more or less strongly. A solute that sticks more moves more slowly, so different solutes leave the column at different times: that is how they are separated.
 
-**Transformation.** Spatial terms are grouped into a single flux $F$ and the source term is identified:
+**Equation.** The reference example uses the *ideal* model: no spreading by dispersion, and the two phases always in equilibrium. For each solute $i$, along the column axis $z$:
 
-$$\frac{\partial c}{\partial t} + \frac{\partial}{\partial z}\ \underbrace{\left(v\ c - D_{ax}\frac{\partial c}{\partial z}\right)}_{F} = \underbrace{-F_{\text{ads}}(c)}_{S}$$
+```math
+\frac{\partial c_i}{\partial t} + F_e \cdot \frac{\partial q_i}{\partial t} + u_e \cdot \frac{\partial c_i}{\partial z} = 0
+```
 
-The flux $F = vc - D_{ax}\ \nabla c$ combines advective transport (proportional to $c$) and dispersive flux (proportional to $\nabla c$, Fick's law).
+- $`c_i`$ is the concentration of solute $i$ in the liquid, in mol/L;
+- $`q_i`$ is the amount adsorbed on the grains, per unit volume of grain;
+- $\varepsilon$ is the **porosity**, the fraction of the column volume occupied by liquid (0.4 in the example);
+- $`F_e = (1 - \varepsilon)/\varepsilon`$ is the ratio of grain volume to liquid volume (1.5);
+- $`u_e = v/\varepsilon`$ is the speed of the liquid between the grains, $v$ being the flow rate per unit cross-section (2.5 mm/s for $v$ = 1 mm/s).
 
-Isolating $\partial c/\partial t$ gives the form actually handed to a solver:
+The **isotherm** says how much is adsorbed at equilibrium, given the concentrations in the liquid. The example uses a competitive Langmuir isotherm, in which solutes compete for the same sites, plus a linear term:
 
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S - \nabla\cdot F$$
+```math
+q_i = \lambda \cdot c_i + \frac{\bar{N} \cdot K_i \cdot c_i}{1 + K_1 \cdot c_1 + K_2 \cdot c_2}
+```
 
-$F$ is what moves the field around in space without creating or destroying any of it — here, advection plus dispersion, carrying solute along the column. $S$ is what changes the field locally, independent of transport — here, the adsorption sink pulling solute out of the mobile phase. Substituting both:
+$\bar{N}$ is the number of sites per unit volume of grain, $`K_i`$ the affinity of solute $i$ for a site (1.1 and 1.7 L/mol), $\lambda$ the linear part (1).
 
-$$f(u,\mathbf{x},t) = -F_{\text{ads}}(c) - \frac{\partial}{\partial z}\left(vc - D_{ax}\frac{\partial c}{\partial z}\right)$$
+**In canonical form.** The conserved quantity of solute $i$ is what is in the liquid plus what is on the grains, $`n_i = c_i + F_e \cdot q_i`$; only the liquid moves, so the flux is $`u_e \cdot c_i`$:
 
-**Canonical form:**
+```math
+\frac{\partial n_i}{\partial t} + \frac{\partial (u_e \cdot c_i)}{\partial z} = 0, \qquad S = 0
+```
 
-| Term | Role | oxiflow abstraction |
-|---|---|---|
-| $u(z,t) = c(z, t)$ | primary field | `ContextValue::ScalarField` |
-| $D_{ax}$ | axial dispersion coefficient | `ContextVariable::External { name: "D_ax" }` |
-| boundary conditions | Danckwerts · Neumann · Robin | `BoundaryCondition` ([v0.2.0](https://github.com/biface/oxiflow/milestone/13)) |
-| $f(u,\mathbf{x},t) = -F_{\text{ads}}(c) - \dfrac{\partial}{\partial z}\ \left(vc - D_{ax}\dfrac{\partial c}{\partial z}\right)$ | right-hand side actually integrated | assembled by `PhysicalModel::compute_physics()` |
+**Numerical character.** Because $`q_i`$ depends on both concentrations, the rate $`\partial q_i / \partial t`$ involves both rates $`\partial c_1 / \partial t`$ and $`\partial c_2 / \partial t`$ (by the chain rule, $`\partial q_i / \partial t = \partial q_i / \partial c_1 \cdot \partial c_1 / \partial t + \partial q_i / \partial c_2 \cdot \partial c_2 / \partial t`$). At each node the two equations therefore form a small system of two equations in the two unknown rates, which has to be solved before the rates are known. And with a Langmuir isotherm, high concentrations travel faster than low ones, so the fronts steepen into jumps (shocks): this is a transport problem with fronts.
 
-Péclet number: $\text{Pe} = vL/D_{ax}$. For $\text{Pe} > 50$, simplified Dirichlet boundary conditions are acceptable; otherwise Danckwerts conditions (Robin inlet, Neumann outlet) are required.
+**With oxiflow.** The state is a `VectorField` with one column per solute. The model (`rsc/models/langmuir_multi.rs`) solves the two-by-two system at every node and reads the slope $`\partial c_i / \partial z`$ from a first-order upwind gradient (`FDGradientCalculator`, `FDScheme::Backward`), monotone across the fronts. The feed follows a `TemporalInjection::SustainedStep` profile, which the model itself uses as the value upstream of the inlet node: its state is a `VectorField`, to which the boundary conditions of the crate do not apply. RK4 advances it with a step of 0.5 s, at a Courant number of about 0.5. The equilibrium theory gives the exact arrival time of both fronts and the height of the *roll-up*, the plateau where the less retained solute leaves above its feed concentration (29 % above here), displaced by the other. With dispersion added, the inlet takes a Danckwerts condition ([Boundary conditions](Boundary-conditions#the-danckwerts-conditions)).
 
-**Recommended tooling.** Nonlinear isotherms routinely produce sharp concentration fronts (self-sharpening shocks in Langmuir-type competitive adsorption), so a WENO scheme or the adaptive blend, described on the [spatial integrators](Spatial-integrators) page, is a better fit than a plain finite-volume scheme. Whether the temporal side needs to be [implicit](Implicit-solvers) or can stay [explicit](Explicit-solvers) hinges entirely on the adsorption kinetics' own timescale relative to convection: fast local equilibrium (a stiff adsorption term $F_{\text{ads}}$) calls for Backward Euler or the second-order backward differentiation formula; genuinely rate-limited kinetics (not stiff) let the fourth-order Runge-Kutta method or the Dormand-Prince method pair naturally with the same high-order spatial scheme, following the [order-matching principle](Numerical-integrators).
+Example: [competitive frontal analysis](Example-competitive-frontal-analysis#English), `competitive_frontal_analysis`.
+
+### Transient heat transfer
+
+**Phenomenon.** Heat flows through a solid from hot to cold regions; a bar heated at one end warms up progressively along its length.
+
+**Equation.** Along a bar of axis $x$:
+
+```math
+\rho \cdot c_p \cdot \frac{\partial T}{\partial t} = \frac{\partial}{\partial x}\left(\lambda \cdot \frac{\partial T}{\partial x}\right) + Q
+```
+
+- $T$ is the temperature, in °C or K;
+- $\rho$ is the density (7850 kg/m³ for steel) and $`c_p`$ the specific heat, the energy needed to warm one kilogram by one degree (460 J/(kg·K)); their product is the heat stored per unit volume and per degree;
+- $\lambda$ is the thermal conductivity (50 W/(m·K)), which may vary along the bar;
+- $Q$ is a heat source per unit volume, in W/m³.
+
+**In canonical form.** The conserved quantity is the heat content $`\rho \cdot c_p \cdot T`$, the flux is Fourier's law $`F = -\lambda \cdot \partial T / \partial x`$ and the source is $Q$. Dividing by $`\rho \cdot c_p`$ when it is constant gives a diffusion equation for $T$ with the **thermal diffusivity** $`\alpha = \lambda / (\rho \cdot c_p)`$, about $1.39 \cdot 10^{-5}$ m²/s for steel.
+
+**Numerical character.** Pure diffusion, hence stiff: on a 0.1 m bar with 1 mm between nodes, an explicit step would have to stay below $`\Delta x^2 / (2 \cdot \alpha) \approx 0.036`$ s, while the slowest cooling mode takes about 73 s. Two thousand explicit steps for one time constant is the case for implicit integrators.
+
+**With oxiflow.** Two cases share one model. For a conductivity that varies along the bar, the model expands the derivative, $`\lambda \cdot T'' + \lambda' \cdot T'`$ (a prime denotes $\partial / \partial x$), and reads four context values: the Laplacian and the centred gradient of $T$ (`FDLaplacianCalculator`, `FDGradientCalculator`), and $\lambda$ and its derivative as coefficient fields (`CoefficientField::of_x`). Both ends are held by `Dirichlet` conditions. A homogeneous bar cooling from 100 °C with its ends held at 20 °C is advanced by Crank–Nicolson and BDF2 with steps of 0.5 s and checked against the exact Fourier-series solution; a bar whose conductivity doubles from one end to the other is brought to its steady state by Backward Euler with steps of 50 s and checked against the exact logarithmic profile.
+
+Example: `heat_transfer_1d`.
+
+### Reaction–diffusion systems
+
+**Phenomenon.** Chemical species that diffuse and react with each other can organise themselves into spatial patterns (spots, stripes, pulses that split), even from an almost uniform start. The Gray–Scott model is the classic example: a substance $U$ is fed in and turned into an autocatalyst $V$ (a species that speeds up its own production), which is removed.
+
+**Equation.** In dimensionless form (no units), on a ring:
+
+```math
+\frac{\partial u}{\partial t} = D_u \cdot \frac{\partial^2 u}{\partial x^2} - u \cdot v^2 + F \cdot (1 - u), \qquad \frac{\partial v}{\partial t} = D_v \cdot \frac{\partial^2 v}{\partial x^2} + u \cdot v^2 - (F + k) \cdot v
+```
+
+- $u$ and $v$ are the concentrations of the two species;
+- $`D_u`$ and $`D_v`$ are their diffusivities ($2 \cdot 10^{-5}$ and $10^{-5}$);
+- $u \cdot v^2$ is the reaction rate, which turns $U$ into $V$;
+- $F$ is the feed rate of $U$, $k$ the removal rate of $V$.
+
+**In canonical form.** Two fields, each with a diffusive flux and a source made of the reaction terms. The equations are coupled through their sources only.
+
+**Numerical character.** The reaction term is nonlinear and couples the two fields; patterns appear because the two species diffuse at different rates (a *Turing instability*), so the result is sensitive to the accuracy of both diffusion and reaction.
+
+**With oxiflow.** The state is a `VectorField` with two columns, $u$ and $v$; the model reads the Laplacian of each column from an `FDLaplacianCalculator` built for that component. The ring is closed by the model itself: the calculator takes one-sided stencils at the two end nodes, and the model replaces them with the centred stencil across the closure, node $n - 1$ being followed by node 0. oxiflow has no periodic condition for finite differences. RK4 advances both cases. The growth rates of small modes are checked against the exact rates of the linearised equations, and the self-replicating pulses against their count at three times.
+
+Example: `gray_scott_1d`.
+
+### Flow in porous media
+
+**Phenomenon.** Water flows through a soil or a rock through its pores. When a saturated clay layer is suddenly loaded (by a building, an embankment), the water in the pores first carries the load as an **excess pore pressure**; that pressure then dissipates as the water slowly drains out, and the clay settles. This is **consolidation**.
+
+**Equation.** Terzaghi's equation, along the depth $z$:
+
+```math
+\frac{\partial u}{\partial t} = c_v \cdot \frac{\partial^2 u}{\partial z^2}
+```
+
+- $u$ is the excess pore pressure, in Pa (100 kPa at the start in the example);
+- $`c_v`$ is the **coefficient of consolidation**, in m²/s, which combines how easily water flows through the clay (its permeability) and how much the clay compresses under load (1 m²/year in the example).
+
+It comes from two laws: Darcy's law, which says that water flows down the pressure gradient at a rate set by the permeability, and the conservation of water, which links the water leaving a volume to the compression of the clay.
+
+**In canonical form.** A diffusion equation for the pressure, with flux $`F = -c_v \cdot \partial u / \partial z`$ and no source.
+
+**Numerical character.** Diffusion again, on long time scales: on a 4 m layer drained at both faces, the characteristic time is $`H^2 / c_v`$ = 4 years for a drainage path $H$ = 2 m, while an explicit step on 4 cm cells would have to stay below about 7 hours.
+
+**With oxiflow.** The model is one context value, the Laplacian of the pressure, scaled by $`c_v`$. The drained faces are held at zero by `Dirichlet` conditions. BDF2 advances it with steps of a little over a week, checked against Terzaghi's series solution, both the pressure profiles and the average degree of consolidation.
+
+Example: `consolidation_1d`.
+
+**Without an example: unsaturated soils (Richards' equation).** Above the water table, pores hold both water and air, and the ease of flow depends strongly on how wet the soil is. Richards' equation, $`\partial \theta / \partial t = \partial / \partial z \left(K(h) \cdot (\partial h / \partial z + 1)\right)`$, with $\theta$ the water content, $h$ the suction head and $K(h)$ the conductivity, has the same conservation form, with a diffusivity that depends on the solution itself. It could be modelled by a `PhysicalModel` that computes $K$ from the state at each evaluation and reads the gradient of $h$ from a calculator; the strong nonlinearity calls for an implicit integrator with Newton's method. No reference example covers it, and no milestone carries one.
+
+### Free-surface flow (shallow water)
+
+**Phenomenon.** In a river, a channel or a lake, water is much shallower than it is long. Its depth and its velocity can then be averaged over the depth, and the flow described by two fields along the channel: the water depth and the depth-averaged velocity. These are the **shallow-water** or **Saint-Venant** equations. A lahar, a flow of water loaded with volcanic debris, follows the same equations with extra terms for the solids it carries.
+
+**Equation.** For a channel of axis $x$:
+
+```math
+\frac{\partial h}{\partial t} + \frac{\partial (h \cdot u)}{\partial x} = 0, \qquad \frac{\partial (h \cdot u)}{\partial t} + \frac{\partial}{\partial x}\left(h \cdot u^2 + \frac{g \cdot h^2}{2}\right) = -g \cdot h \cdot \frac{\partial b}{\partial x} - \frac{\tau}{\rho}
+```
+
+- $h$ is the water depth and $u$ the depth-averaged velocity; $h \cdot u$ is the discharge per unit width, in m²/s;
+- $g$ is the acceleration due to gravity (9.81 m/s²);
+- $b$ is the height of the bed, whose slope drives the flow;
+- $\tau$ is the friction of the bed on the flow, $\rho$ the density of the water.
+
+The first equation conserves the volume of water, the second its momentum (mass times velocity): $h \cdot u^2$ is momentum carried by the flow, $g \cdot h^2/2$ the push of the hydrostatic pressure.
+
+**In canonical form.** Here the field is a vector, $(h, h \cdot u)$, and so is its flux, $(h \cdot u, h \cdot u^2 + g \cdot h^2/2)$, one flux per conserved quantity. The bed slope and the friction are sources. The lahar model adds two conserved quantities, the volume of solids and the height of the bed, which erosion and deposition change.
+
+**Numerical character.** Information travels at the speeds $u \pm \sqrt{g \cdot h}$, and the flux is nonlinear, so fronts steepen into **bores** (moving jumps of the water surface). This is the typical case for a conservative finite-volume scheme with a limiter, and its explicit step is limited by the Courant–Friedrichs–Lewy condition on the fastest wave.
+
+**With oxiflow.** The lahar model (`rsc/models/lahar_*.rs`, four conserved fields in a `VectorField`) defines its own `FluxDivergenceOperator`: a Rusanov flux on a reconstruction limited by MinMod ([Spatial integrators](Spatial-integrators#monotonicity-and-godunovs-theorem)). The reference example runs a lahar down a 4 km channel into a 15 m deep lake: channel and lake are two domains on their own grids, advanced together by `MultiDomainOrchestrator` and coupled only through two `CouplingOperator`s that carry the outflow of the channel across the lip into the lake. Explicit Euler advances both with a step of 0.1 s, at a Courant number of about 0.3. The example checks that mass and solids pass from one grid to the other without loss, and that the bore in the lake obeys the Rankine–Hugoniot jump conditions, the conservation laws written across a jump.
+
+Example: `lahar_lake_wave`.
+
+### Resistive magnetic diffusion
+
+**Phenomenon.** When a magnetic field is switched on next to a metal, it does not enter the metal at once: currents induced in the conductor oppose the change, and the field creeps in progressively, the faster the worse the conductor.
+
+**Equation.** For the component $B$ of the field parallel to a flat surface, at depth $x$ below it:
+
+```math
+\frac{\partial B}{\partial t} = \eta \cdot \frac{\partial^2 B}{\partial x^2}, \qquad \eta = \frac{1}{\mu_0 \cdot \sigma}
+```
+
+- $B$ is the magnetic field, in tesla;
+- $\sigma$ is the electrical conductivity of the metal, in siemens per metre ($5.96 \cdot 10^7$ S/m for copper);
+- $`\mu_0 = 4 \pi \cdot 10^{-7}`$ H/m is the magnetic permeability of vacuum, a constant;
+- $\eta$ is the **magnetic diffusivity**, in m²/s (about $1.3 \cdot 10^{-2}$ m²/s for copper).
+
+It is derived from Maxwell's equations when the displacement current is neglected, the usual approximation in a good conductor.
+
+**In canonical form.** A diffusion equation for $B$, flux $`F = -\eta \cdot \partial B / \partial x`$, no source. The field penetrates to a depth that grows like $\sqrt{\eta \cdot t}$.
+
+**Numerical character.** Stiff diffusion with a high diffusivity: with 0.25 mm between nodes, an explicit step in copper would have to stay below about $2.3 \cdot 10^{-6}$ s.
+
+**With oxiflow.** One context value, the Laplacian of $B$, scaled by $\eta$; `Dirichlet` conditions at the surface and the far face. BDF2 with steps of $10^{-5}$ s, four times the explicit limit, checked against the exact solution for a thick conductor and against the scaling of the penetration depth.
+
+Example: `magnetic_diffusion_1d`.
+
+### Viscous Burgers equation
+
+**Phenomenon.** Burgers' equation is a model of fluid mechanics with no particular material behind it: a velocity that carries itself, so that fast regions catch up with slow ones and fronts steepen, and a viscosity that smooths them. It is used to test schemes on the competition between steepening and diffusion, and here to study a **boundary layer**, the thin region near a wall where the velocity drops to zero.
+
+**Equation.** In dimensionless form:
+
+```math
+\frac{\partial u}{\partial t} + u \cdot \frac{\partial u}{\partial x} = \nu \cdot \frac{\partial^2 u}{\partial x^2}
+```
+
+- $u$ is the velocity, in units of the incoming velocity;
+- $\nu$ is the viscosity, the inverse of the **Reynolds number** $\text{Re}$, which compares carrying by the flow with smoothing by viscosity.
+
+**In canonical form.** Since $u \cdot \partial u / \partial x = \partial (u^2/2) / \partial x$, the flux is $`F = u^2/2 - \nu \cdot \partial u / \partial x`$, with no source.
+
+**Numerical character.** A nonlinear advection that makes fronts as thin as about $\nu$, and a diffusion that is stiffer as the grid is refined to resolve them.
+
+**With oxiflow.** The model (`rsc/models/viscous_burgers.rs`) uses the advective form and reads the centred gradient and the Laplacian of $u$ from two calculators. A viscous shock runs into a wall where `Dirichlet` conditions hold the velocity at zero, and relaxes into a steady boundary layer; RK4 advances it, and the layer is checked against its exact profile for three Reynolds numbers.
+
+Example: `burgers_boundary_layer`.
+
+### Electrochemical transport (without an example)
+
+**Phenomenon.** In an electrolyte (a battery, an electrochemical cell, a biological membrane), the dissolved ions move by diffusion and are also pushed by the electric field, positive ions one way and negative ions the other.
+
+**Equation.** The Nernst–Planck equation gives the flux of each ion $i$:
+
+```math
+\frac{\partial c_i}{\partial t} + \nabla \cdot F_i = S_i, \qquad F_i = -D_i \cdot \nabla c_i - \frac{z_i \cdot D_i \cdot \mathcal{F}}{R \cdot T} \cdot c_i \cdot \nabla \phi
+```
+
+- $`c_i`$ is the concentration of ion $i$ and $`D_i`$ its diffusivity;
+- $`z_i`$ is its charge number (+1, −2…);
+- $\phi$ is the electric potential, in volts; $-\nabla \phi$ is the electric field;
+- $\mathcal{F}$ is Faraday's constant, $R$ the gas constant and $T$ the temperature: $`\mathcal{F} / (R \cdot T)`$ converts a potential into a push on a charge.
+
+The potential itself depends on the charges: either through Poisson's equation, or, away from electrodes, through the condition that the solution stays electrically neutral.
+
+**How it could be modelled.** The concentrations would form a `VectorField`, one column per ion, each with a flux in canonical form. The difficulty is the potential: it is not advanced in time but recomputed from the concentrations at each evaluation, by solving an equation in space. A context calculator could provide it to the model, as it provides a gradient today. No reference example covers this domain, and no milestone carries one.
 
 ---
 
-## Transient heat transfer
+## Second-order systems in time
 
-**Phenomenon.** Heat is conserved: the change in internal energy of a control volume equals the net conductive flux entering it (Fourier's law: $\mathbf{q} = -\lambda\nabla T$) plus volumetric sources (Joule heating, chemical reactions, absorbed radiation…).
+**The problem.** Vibrations and waves involve an **acceleration**, the second derivative in time. A vibrating string obeys the wave equation, $`\partial^2 u / \partial t^2 = c^2 \cdot \partial^2 u / \partial x^2`$, with $u$ the displacement of the string and $c$ the speed of the waves along it. A discretised structure obeys $`M \cdot \ddot{u} + C \cdot \dot{u} + K \cdot u = f`$, where a dot denotes a time derivative ($\dot{u}$ is the velocity, $\ddot{u}$ the acceleration), $M$ holds the masses, $C$ the damping, $K$ the stiffnesses and $f$ the applied forces.
 
-**Original equation** (energy balance):
+**Order reduction.** oxiflow's integrators advance first-order equations. A second-order equation becomes two first-order ones by taking the velocity $w = \partial u / \partial t$ as a second field:
 
-$$\rho C_p \frac{\partial T}{\partial t} = \nabla \cdot (\lambda \nabla T) + Q(\mathbf{x}, t)$$
+```math
+\frac{\partial u}{\partial t} = w, \qquad \frac{\partial w}{\partial t} = c^2 \cdot \frac{\partial^2 u}{\partial x^2}
+```
 
-**Transformation.** Divide by $\rho C_p$ and move the flux term to the left-hand side:
+The state becomes a `VectorField` with two columns, the displacement and the velocity, and every integrator applies unchanged ([DD-030](https://github.com/biface/oxiflow/issues/81)). The price is a state twice as large.
 
-$$\frac{\partial T}{\partial t} + \nabla \cdot \underbrace{\ \left(-\frac{\lambda}{\rho C_p}\nabla T\right)}_{F} = \underbrace{\frac{Q}{\rho C_p}}_{S}$$
+**Other methods, not in oxiflow.** Structural engineering usually works directly on the second-order form: Newmark's method and its Hilber–Hughes–Taylor variant, tuned to damp spurious high frequencies. Runge–Kutta–Nyström methods exploit the second-order structure to save evaluations. Symplectic methods (Störmer–Verlet) preserve the energy of an undamped system over very long times. A dedicated Runge–Kutta–Nyström family was considered and not retained, since order reduction covers every case targeted; none of these methods is on a milestone.
 
-Isolating $\partial T/\partial t$ gives the form actually handed to a solver:
+**What the integrator does to the energy.** Without damping, a vibration keeps its amplitude forever. A reduced system, advanced numerically, may not. For an oscillator of angular frequency $\omega = 1$ and a step $\Delta t = 0.1$, one period takes about 63 steps, and after one period the amplitude has been multiplied by:
 
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S - \nabla\cdot F$$
-
-$F$ is the conductive flux — heat moving through space, from hot to cold, per Fourier's law — creating or destroying nothing on its own. $S$ is the volumetric source — Joule heating, reaction, absorbed radiation — added or removed locally, independent of conduction. With $\alpha = \lambda/\rho C_p$ (thermal diffusivity) constant, substituting both collapses the flux divergence into a Laplacian:
-
-$$f(u,\mathbf{x},t) = \frac{Q}{\rho C_p} + \alpha\ \nabla^2 T$$
-
-**Canonical form:**
-
-| Term | Role | oxiflow abstraction |
+| Integrator | Factor per step | After one period |
 |---|---|---|
-| $u(\mathbf{x},t) = T(\mathbf{x}, t)$ | temperature field | `ContextValue::ScalarField` |
-| $\alpha = \lambda/\rho C_p$ | thermal diffusivity | `ContextVariable::External { name: "alpha" }` → `ContextValue::Scalar` |
-| boundary conditions | Dirichlet · Neumann · Robin | `BoundaryCondition` ([v0.2.0](https://github.com/biface/oxiflow/milestone/13)) |
-| $f(u,\mathbf{x},t) = \dfrac{Q}{\rho C_p} + \alpha\ \nabla^2 T$ | right-hand side actually integrated | assembled by `PhysicalModel::compute_physics()` |
+| Forward Euler | 1.0050 | 1.37: grows, unstable |
+| Backward Euler | 0.9950 | 0.73: strongly damped |
+| Crank–Nicolson | 1 | 1: preserved |
+| RK4 | $1 - 7 \cdot 10^{-9}$ | $1 - 4 \cdot 10^{-7}$: almost preserved |
 
-**Recommended tooling.** This is pure diffusion with no fronts to capture, so a plain finite-difference or finite-volume scheme, described on the [spatial integrators](Spatial-integrators) page, is enough — a WENO scheme or a limiter would add cost without buying anything. The diffusive stability limit (the time step must shrink with the square of the mesh spacing) makes an explicit integrator prohibitively expensive on a fine mesh; [Backward Euler or Crank-Nicolson](Implicit-solvers) removes that restriction entirely. Crank-Nicolson's second-order accuracy usually makes it the better default here — nothing in this domain forces the very stiff behaviour that would make its lack of L-stability a practical concern.
+For a vibration, the choice of integrator is therefore a physical choice as well as a numerical one: Backward Euler removes energy that the system does not lose.
+
+**How a structure could be modelled.** A string or a rod in tension needs only the second derivative of the displacement: a model would read the Laplacian of the first column (`FDLaplacianCalculator` with `with_component`) and return the velocity column and the acceleration. No reference example covers it, and no milestone carries one.
 
 ---
 
-## Reaction-diffusion systems
+## Numerical stability
 
-**Phenomenon.** Two chemical (or biological) species diffuse through a medium and react locally. Depending on the ratio of diffusivities $D_u/D_v$ and the chosen kinetics, these systems spontaneously produce periodic spatial structures (Turing instability, Gray–Scott patterns, FitzHugh–Nagumo oscillations). They are the paradigm of self-organisation in reactive media.
+An explicit integrator is only stable if its step is shorter than the fastest process the equations contain. Three limits come back across the domains; for Forward Euler, with a centred Laplacian:
 
-**Original equations** (coupled system; reaction kinetics relabelled $R_u$/$R_v$ here, since $f$/$g$ would otherwise collide with the canonical $f(u,\mathbf{x},t)$ used throughout this page):
-
-$$\frac{\partial u}{\partial t} = D_u\ \nabla^2 u + R_u(u, v), \qquad \frac{\partial v}{\partial t} = D_v\ \nabla^2 v + R_v(u, v)$$
-
-**Transformation.** Each equation is put into canonical form independently; coupling passes through $S$:
-
-$$\frac{\partial u}{\partial t} + \nabla \cdot \underbrace{(-D_u\ \nabla u)}_{F_u} = \underbrace{R_u(u, v)}_{S_u}$$
-
-$$\frac{\partial v}{\partial t} + \nabla \cdot \underbrace{(-D_v\ \nabla v)}_{F_v} = \underbrace{R_v(u, v)}_{S_v}$$
-
-Isolating both time derivatives gives the vector form actually handed to a solver:
-
-$$\frac{\partial \mathbf{u}}{\partial t} = f(\mathbf{u},\mathbf{x},t), \qquad \mathbf{u} = (u,v)^\top$$
-
-$F_u$, $F_v$ are what each species' diffusion moves through space, on its own; $S_u = R_u$, $S_v = R_v$ are what the local reaction kinetics create or consume, independent of transport — exactly where the two species couple, since $R_u$ depends on $v$ and $R_v$ on $u$. Substituting both components:
-
-$$f(\mathbf{u},\mathbf{x},t) = \bigl(\ R_u(u,v) + D_u\ \nabla^2 u,\ \ R_v(u,v) + D_v\ \nabla^2 v\ \bigr)^\top$$
-
-**Canonical form:**
-
-| Term | Role | oxiflow abstraction |
+| Process | Limit on the step | Origin |
 |---|---|---|
-| $\mathbf{u}(\mathbf{x},t) = (u, v)^\top$ | multi-component state | `ContextValue::VectorField` ($n_\text{nodes} \times 2$) |
-| $D_u, D_v$ | species diffusivities | `ContextVariable::External { name: "D_u" }`, `"D_v"` → `ContextValue::Scalar` |
-| $f(\mathbf{u},\mathbf{x},t) = \bigl(R_u(u,v)+D_u\nabla^2 u,\ \ R_v(u,v)+D_v\nabla^2 v\bigr)^\top$ | right-hand side actually integrated — nonlinear coupling via $R_u$, $R_v$ | assembled by `PhysicalModel::compute_physics()` |
+| Advection at speed $v$ | $`\Delta t \le \Delta x / \lvert v \rvert`$ | the Courant–Friedrichs–Lewy condition: a wave must not cross more than one cell per step |
+| Diffusion with diffusivity $D$ | $`\Delta t \le \Delta x^2 / (2 \cdot D)`$ | the fastest diffusive mode, which shrinks with the square of the spacing |
+| Reaction at rate $k$ | $`\Delta t \le 2 / k`$ | for $du/dt = -k \cdot u$, one step multiplies $u$ by $1 - k \cdot \Delta t$, which must stay between −1 and 1 |
 
-Full multi-component support at milestone [v0.3.0](https://github.com/biface/oxiflow/milestone/14).
+Other explicit methods change the constants, not the form: RK4 allows about 1.4 times the diffusive limit of Forward Euler, which is why the Burgers example keeps $`\nu \cdot \Delta t / \Delta x^2`$ at or below 0.6. Implicit integrators remove the limits as far as stability goes, and the step is then chosen for accuracy ([Temporal integration](Temporal-integration#English)).
 
-**Recommended tooling.** Excitable or pattern-forming regimes (Gray–Scott, FitzHugh–Nagumo) develop travelling fronts sharp enough to need a WENO scheme or the adaptive blend, described on the [spatial integrators](Spatial-integrators) page, rather than a plain finite-difference or finite-volume scheme. The reaction kinetics $R_u$ and $R_v$ are frequently much faster than diffusion — genuinely stiff — which is exactly the situation [implicit integrators](Implicit-solvers) exist for. If only the reaction term is stiff while diffusion stays mild, the [mixed implicit-explicit approach](Temporal-integration) (explicit diffusion, implicit reaction) avoids paying for a full implicit solve across the whole right-hand side.
+In the reference examples:
+
+| Example | Fastest process | Explicit limit | Step used | Integrator |
+|---|---|---|---|---|
+| Chromatography | advection, 0.65 mm/s at most, $\Delta z$ = 0.625 mm | about 1 s | 0.5 s | RK4 |
+| Heat, steel bar | diffusion, $\Delta x$ = 1 mm | 0.036 s | 0.5 s and 50 s | Crank–Nicolson, BDF2, Backward Euler |
+| Consolidation | diffusion, $\Delta z$ = 4 cm | about 7 hours | about 7 days | BDF2 |
+| Magnetic diffusion, copper | diffusion, $\Delta x$ = 0.25 mm | $2.3 \cdot 10^{-6}$ s | $10^{-5}$ s | BDF2 |
+| Lahar and lake | waves at $u + \sqrt{g \cdot h}$, $\Delta x$ = 5 m | about 0.3 s | 0.1 s | Forward Euler |
+
+The diffusive examples use implicit integrators with steps four to more than a thousand times the explicit limit; the transport examples use explicit integrators within it.
 
 ---
 
-## Flow in porous media — Darcy / Richards
+## Where to go next
 
-**Phenomenon.** Water flows through soil under a hydraulic potential gradient $\psi$ (pressure + gravity). In the saturated zone, Darcy's law is linear. In the unsaturated zone, the hydraulic conductivity $K(\theta)$ depends strongly on the volumetric water content $\theta$ — this is Richards' equation, which governs infiltration, drainage and water redistribution in soils.
-
-**Original equation** (water volume conservation):
-
-$$\frac{\partial \theta}{\partial t} = \nabla \cdot \bigl(K(\theta)\ \nabla \psi\bigr)$$
-
-**Transformation.** Move the flux term to the left-hand side:
-
-$$\frac{\partial \theta}{\partial t} + \nabla \cdot \underbrace{\bigl(-K(\theta)\ \nabla \psi\bigr)}_{F} = \underbrace{0}_{S}$$
-
-Isolating $\partial\theta/\partial t$ gives the form actually handed to a solver:
-
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S - \nabla\cdot F$$
-
-$F$ is the Darcy flux — water moving through the pore space under the hydraulic potential gradient — the only mechanism at work here. $S = 0$: nothing is created or destroyed locally, water volume is exactly conserved. Substituting:
-
-$$f(u,\mathbf{x},t) = \nabla\cdot\bigl(K(\theta)\ \nabla\psi\bigr)$$
-
-**Canonical form:**
-
-| Term | Role | oxiflow abstraction |
-|---|---|---|
-| $u(\mathbf{x},t) = \theta(\mathbf{x}, t)$ | volumetric water content | `ContextValue::ScalarField` |
-| $\psi$ | hydraulic potential | `ContextValue::ScalarField` |
-| $K(\theta)$ | nonlinear conductivity | dedicated `ContextCalculator` → `ContextValue::ScalarField` |
-| $f(u,\mathbf{x},t) = \nabla\cdot\bigl(K(\theta)\ \nabla\psi\bigr)$ | right-hand side actually integrated — no source, exact conservation | assembled by `PhysicalModel::compute_physics()` |
-
-**Recommended tooling.** A finite-volume scheme, described on the [spatial integrators](Spatial-integrators) page, is the natural fit — the Darcy flux is conservative by construction, and the wetting front, while sometimes steep, rarely needs the shock-capturing power of a WENO scheme. The strong nonlinearity of $K(\theta)$ is the real difficulty: it is a textbook stiff problem, and [Backward Euler or the second-order backward differentiation formula](Implicit-solvers) — chosen for stability, not accuracy, following the general reasoning above — is standard practice for Richards' equation. An explicit scheme would need an impractically small time step wherever $K(\theta)$ is large.
+- [Numerical integrators](Numerical-integrators#English) — the method of lines
+- [Spatial integrators](Spatial-integrators#English) — how $\nabla \cdot F$ is discretised
+- [Temporal integration](Temporal-integration#English) — stability, stiffness and the choice of integrator
+- [Boundary conditions](Boundary-conditions#English) — closing each problem at its edges
 
 ---
-
-## Free-surface flow — Shallow Water (Saint-Venant)
-
-**Phenomenon.** The Saint-Venant equations (1871) describe the flow of a shallow water layer: floods, tsunamis, lahars, lake draining. They result from the vertical integration of the Navier–Stokes equations under the hydrostatic assumption. The system couples mass conservation (continuity) and momentum conservation.
-
-**Original equations** (water depth $h$, depth-averaged velocity $\mathbf{v}$):
-
-$$\frac{\partial h}{\partial t} + \nabla \cdot (h\mathbf{v}) = 0$$
-
-$$\frac{\partial (h\mathbf{v})}{\partial t} + \nabla \cdot \ \left(h\mathbf{v} \otimes \mathbf{v} + \frac{g h^2}{2}\ \mathbf{I}\right) = -gh\ \nabla z_b + \frac{1}{\rho}\ \boldsymbol{\tau}_b$$
-
-**Transformation.** The state is the conservative vector $\mathbf{U} = (h,\  h v_x,\  h v_y)^\top$:
-
-$$\frac{\partial \mathbf{U}}{\partial t} + \nabla \cdot \underbrace{\mathcal{F}(\mathbf{U})}_{F} = \underbrace{\mathbf{S}(h, \mathbf{v})}_{S}$$
-
-where $\mathcal{F}$ is the hyperbolic flux tensor (mass flux + hydrostatic pressure + momentum advection) and $S$ is the topographic and basal friction source term.
-
-Isolating $\partial\mathbf{U}/\partial t$ gives the form actually handed to a solver:
-
-$$\frac{\partial \mathbf{U}}{\partial t} = f(\mathbf{U},\mathbf{x},t), \qquad f(\mathbf{U},\mathbf{x},t) = S - \nabla\cdot F$$
-
-**What the flux tensor $\mathcal{F}(\mathbf{U})$ actually is.** The state $\mathbf{U}$ has 3 components (mass, momentum along $x$, momentum along $y$) over a 2D domain ($x,y$) — so its flux is not a single vector but a $3\times2$ array $F_{i,j}$: $i$ indexes the conserved quantity (the row), $j$ indexes the spatial direction (the column):
-
-| $i$ — conserved quantity | $j=x$ | $j=y$ |
-|---|---|---|
-| $i=1$ — mass | $F_{1,x} = hv_x$ | $F_{1,y} = hv_y$ |
-| $i=2$ — momentum along $x$ | $F_{2,x} = hv_x^2+\tfrac12 gh^2$ | $F_{2,y} = hv_xv_y$ |
-| $i=3$ — momentum along $y$ | $F_{3,x} = hv_xv_y$ | $F_{3,y} = hv_y^2+\tfrac12 gh^2$ |
-
-Rows 2 and 3 each carry an advective term ($hv_xv_y$-type) and the hydrostatic pressure term ($\tfrac12 gh^2$, from the $\tfrac{gh^2}{2}\mathbf{I}$ term in the original equation). $\nabla\cdot\mathcal{F}(\mathbf{U})$ contracts only the spatial index $j$ (the columns) — row $i$ becomes $\partial_x F_{i,x} + \partial_y F_{i,y}$ — handing back a plain 3-vector, one balance equation per conserved quantity, exactly matching $\partial\mathbf{U}/\partial t$'s own 3 components. Same divergence-reduces-rank-by-one rule as any other domain on this page; the only difference is that the state itself is already vector-valued, so the flux carries one spatial index *on top of* the state's own components, and the divergence removes exactly that one.
-
-$F=\mathcal{F}(\mathbf{U})$ is what mass and momentum transport through space this way — advection, pressure — creating or destroying neither on its own. $S$ is what changes locally, independent of transport: gravity acting on the sloped bed, and friction at the channel floor. Substituting both:
-
-$$f(\mathbf{U},\mathbf{x},t) = -gh\ \nabla z_b + \frac{1}{\rho}\ \boldsymbol{\tau}_b - \nabla\cdot\mathcal{F}(\mathbf{U})$$
-
-**Canonical form:**
-
-| Term | Role | oxiflow abstraction |
-|---|---|---|
-| $\mathbf{U}(\mathbf{x},t) = (h, hv_x, hv_y)^\top$ | conservative vector | `ContextValue::VectorField` ($n_\text{nodes} \times 3$) |
-| $z_b$ | bed topography | `ContextVariable::External { name: "z_b" }` → `ContextValue::ScalarField` |
-| $\boldsymbol{\tau}_b$ | basal friction | `ContextVariable::External { name: "tau_b" }` → `ContextValue::VectorField` |
-| $f(\mathbf{U},\mathbf{x},t) = -gh\ \nabla z_b + \frac{1}{\rho}\boldsymbol{\tau}_b - \nabla\cdot\mathcal{F}(\mathbf{U})$ | right-hand side actually integrated | `PhysicalModel::compute_physics()` — FV scheme with limiter |
-
-This case illustrates the full power of the framework: a nonlinear coupled hyperbolic system fits into the canonical form without any modification to the numerical infrastructure.
-
-Exit criterion at milestone [v0.3.0](https://github.com/biface/oxiflow/milestone/14): lahar–lake prototype on coupled structured grids.
-
-**Recommended tooling.** This system is hyperbolic and forms shocks by nature (hydraulic jumps, dam-break fronts), so it needs a finite-volume scheme with a limiter, or a WENO scheme, both described on the [spatial integrators](Spatial-integrators) page — never a plain centred finite-volume scheme, which would oscillate at the front. On the temporal side, this pairs naturally with an [explicit integrator](Explicit-solvers) such as the fourth-order Runge-Kutta method or the Dormand-Prince method: the advective stability condition (the Courant-Friedrichs-Lewy condition, defined below) already caps the time step at a reasonable value for accuracy reasons, so there is usually no remaining stiffness to justify the cost of an implicit solve — unless basal friction becomes locally very strong, in which case treating that source term implicitly (a point-implicit variant, not covered by the integrators on this wiki as they stand) becomes worth considering.
-
----
-
-## Electrochemical transport — Nernst–Planck
-
-**Phenomenon.** In an electrolyte, ions migrate under two simultaneous forces: a concentration gradient (Fickian diffusion) and an electric potential gradient (field-driven migration). The Nernst–Planck equation (1888–1890) is the fundamental transport law for electrochemical cells, biological membranes and supercapacitors.
-
-**Original equation** (ionic species $i$ of charge $z_i$):
-
-$$\frac{\partial c_i}{\partial t} = \nabla \cdot \ \left(D_i\ \nabla c_i + \frac{z_i D_i}{RT}\ c_i\ \nabla\varphi\right) + R_i(\mathbf{c})$$
-
-**Transformation.** Diffusion and migration are grouped into a single flux and moved to the left-hand side:
-
-$$\frac{\partial c_i}{\partial t} + \nabla \cdot \underbrace{\ \left(-D_i\ \nabla c_i - \frac{z_i D_i}{RT}\ c_i\ \nabla\varphi\right)}_{F_i} = \underbrace{R_i(\mathbf{c})}_{S_i}$$
-
-Isolating $\partial c_i/\partial t$ gives the form actually handed to a solver:
-
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S_i - \nabla\cdot F_i$$
-
-$F_i$ is what moves ion $i$ through space under two combined forces — Fickian diffusion and field-driven migration — neither creating nor destroying it. $S_i = R_i(\mathbf{c})$ is what the local electrochemical reactions produce or consume, independent of transport. Substituting:
-
-$$f(u,\mathbf{x},t) = R_i(\mathbf{c}) + \nabla\cdot\left(D_i\ \nabla c_i + \frac{z_i D_i}{RT}\ c_i\ \nabla\varphi\right)$$
-
-**Canonical form:**
-
-| Term | Role | oxiflow abstraction |
-|---|---|---|
-| $u(\mathbf{x},t) = c_i(\mathbf{x}, t)$ | concentration of species $i$ | `ContextValue::ScalarField` (per species) |
-| $D_i$ | ionic diffusion coefficient | `ContextVariable::External { name: "D_i" }` → `ContextValue::Scalar` |
-| $\varphi$ | electric potential | `ContextValue::ScalarField` — coupled domain [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
-| $f(u,\mathbf{x},t) = R_i(\mathbf{c}) + \nabla\cdot\left(D_i\nabla c_i + \frac{z_iD_i}{RT}c_i\nabla\varphi\right)$ | right-hand side actually integrated — nonlinear via $R_i$ | assembled by `PhysicalModel::compute_physics()` |
-
-The potential $\varphi$ is itself the solution of a coupled Poisson equation — a typical case of strong cross-domain coupling [v0.3.0](https://github.com/biface/oxiflow/milestone/14)).
-
-**Recommended tooling.** Migration under a strong electric field produces steep boundary layers near the electrodes — a WENO scheme or the adaptive blend, described on the [spatial integrators](Spatial-integrators) page, resolves these without oscillating, which a plain finite-difference or finite-volume scheme typically cannot. The coupling to the Poisson equation for the potential $\varphi$, together with the electrode reaction kinetics folded into $R_i$, is usually stiff enough that [Backward Euler or the second-order backward differentiation formula](Implicit-solvers) is the safer default over an explicit scheme — particularly once the mesh is refined near the boundary layer, which makes the diffusive stability condition punishing for an explicit integrator.
-
----
-
-## Resistive magnetic diffusion
-
-**Phenomenon.** In a conducting medium (plasma, molten metal, Earth's core), a time-varying magnetic field induces currents (Faraday's law) which in turn generate a magnetic field (Ampère's law). The resistivity of the medium dissipates these currents: the field diffuses and attenuates. This is low-frequency magnetohydrodynamics, relevant to tokamak design, induction heating and the geodynamo.
-
-**Original equation** (diffusive regime, $\mathbf{B}$ magnetic field, $\mu$ permeability, $\sigma$ conductivity):
-
-$$\frac{\partial \mathbf{B}}{\partial t} = \frac{1}{\mu\sigma}\ \nabla^2 \mathbf{B}$$
-
-**Transformation.** Using $\nabla^2\mathbf{B} = \nabla(\nabla\cdot\mathbf{B}) - \nabla\times(\nabla\times\mathbf{B})$ and $\nabla\cdot\mathbf{B}=0$:
-
-$$\nabla^2\mathbf{B} = \nabla\cdot(\nabla\mathbf{B})$$
-
-which gives:
-
-$$\frac{\partial \mathbf{B}}{\partial t} + \nabla \cdot \underbrace{\!\left(-\frac{1}{\mu\sigma}\ \nabla\mathbf{B}\right)}_{F} = \underbrace{0}_{S}$$
-
-Isolating $\partial\mathbf{B}/\partial t$ gives the form actually handed to a solver:
-
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S - \nabla\cdot F$$
-
-$F$ is the resistive diffusive flux — the field spreading and attenuating through the conducting medium, nothing more. $S=0$: in this free (source-free) regime, nothing generates or destroys field on its own. With $\eta = 1/\mu\sigma$ (magnetic diffusivity) constant, substituting collapses the flux divergence into a Laplacian:
-
-$$f(u,\mathbf{x},t) = \eta\ \nabla^2\mathbf{B}$$
-
-**Canonical form:**
-
-| Term | Role | oxiflow abstraction |
-|---|---|---|
-| $u(\mathbf{x},t) = \mathbf{B}(\mathbf{x}, t)$ | magnetic field | `ContextValue::VectorField` (3D) |
-| $\eta = 1/\mu\sigma$ | magnetic diffusivity | `ContextVariable::External { name: "eta" }` → `ContextValue::Scalar` |
-| $f(u,\mathbf{x},t) = \eta\ \nabla^2\mathbf{B}$ | right-hand side actually integrated — no source, free regime | assembled by `PhysicalModel::compute_physics()` |
-
-The finite Element Method on unstructured meshes is required for realistic geometries — milestone v0.11.0 (J11, [DA-049](https://github.com/biface/oxiflow/issues/150)/[DD-050](https://github.com/biface/oxiflow/issues/151)).
-
-**Recommended tooling.** This has the same character as heat transfer — pure diffusion, smooth away from any current sheet — so a plain finite-difference or finite-volume scheme, described on the [spatial integrators](Spatial-integrators) page, is enough in the source-free regime this section covers. The diffusive stability limit again makes [Backward Euler or Crank-Nicolson](Implicit-solvers) the practical choice over an explicit integrator, since the diffusive term would otherwise force a punishingly small step size.
-
----
-
-## Structural dynamics — second-order systems
-
-**Phenomenon.** Mechanical structures (beams, plates, shells) subjected to dynamic loads obey the generalised Newton's second law. The resulting equation is second-order in time. By introducing velocity as an auxiliary variable, it is reduced to a first-order system compatible with the canonical form — without loss of generality and without modifying the integrator.
-
-**Original equation** (damped vibration with stiffness $K$, damping $C$, force $F$):
-
-$$\frac{\partial^2 u}{\partial t^2} + C\frac{\partial u}{\partial t} + Ku = F(\mathbf{x}, t)$$
-
-**Transformation.** Introduce $w = \partial u/\partial t$ and write the first-order system:
-
-$$\frac{\partial u}{\partial t} + \nabla \cdot \underbrace{0}_{F_u} = \underbrace{w}_{S_u}$$
-
-$$\frac{\partial w}{\partial t} + \nabla \cdot \underbrace{(-\alpha\ \nabla u)}_{F_w} = \underbrace{F/\rho - Cw}_{S_w}$$
-
-where $K$ is the spatial stiffness operator (for linear elasticity: $K = -\nabla\cdot(\mathbb{C}:\nabla)$, stiffness tensor $\mathbb{C}$).
-
-Stacking $\mathbf{u} = (u, w)^\top$ gives the vector form actually handed to a solver — this is the $\delta \ne 0$ case from the [canonical form](#canonical-form) above ($\gamma=C$, $\delta=1$):
-
-$$\frac{\partial \mathbf{u}}{\partial t} = f(\mathbf{u},\mathbf{x},t)$$
-
-The first row is definitional ($u$'s own rate of change *is* $w$, by construction — no flux, no source). In the second row, $F_w = -\alpha\ \nabla u$ is the elastic flux carrying stress through the structure; $S_w$ is what changes velocity locally, independent of that internal transport — the external force $F/\rho$ and the damping $-Cw$. Substituting both components:
-
-$$f(\mathbf{u},\mathbf{x},t) = \Bigl(\ w,\ \ \dfrac{F}{\rho} - Cw + \nabla\cdot(\alpha\ \nabla u)\ \Bigr)^\top$$
-
-**Canonical form:**
-
-| Term | Role | oxiflow abstraction |
-|---|---|---|
-| $\mathbf{u}(\mathbf{x},t) = (u, w)^\top$ | displacement + velocity | `ContextValue::VectorField` ($n_\text{nodes} \times 2$) |
-| $\alpha$ | effective stiffness modulus | `ContextVariable::External { name: "alpha" }` → `ContextValue::Scalar` |
-| $C$ | damping coefficient | `ContextVariable::External { name: "C" }` → `ContextValue::Scalar` |
-| $f(\mathbf{u},\mathbf{x},t) = \bigl(w,\ \ \frac{F}{\rho}-Cw+\nabla\cdot(\alpha\nabla u)\bigr)^\top$ | right-hand side actually integrated | assembled by `PhysicalModel::compute_physics()` |
-
-Newmark $\beta$ and HHT $\alpha$ integrators are planned for milestone [v0.4.0](https://github.com/biface/oxiflow/milestone/15), which preserve the stability properties of implicit schemes required for structural dynamics.
-
-**Recommended tooling.** This domain inverts the usual stability-driven default. Elastic waves genuinely oscillate, and that oscillation *is* the physics — the strong damping property of [Backward Euler](Implicit-solvers) (called L-stability, an asset everywhere else on this page) actively suppresses the vibration modes the simulation is meant to capture. Until the Newmark or HHT integrators arrive (targeted for v0.10.0, DD-030/[DD-030](https://github.com/biface/oxiflow/issues/81)), an [explicit integrator](Explicit-solvers) — the fourth-order Runge-Kutta method, or the Dormand-Prince method for its adaptive step size — is the more honest choice for tracking amplitude and phase correctly, at the usual explicit-integrator cost of a step size limited by the stability condition. Spatially, a plain finite-difference or finite-volume scheme, described on the [spatial integrators](Spatial-integrators) page, is enough for smooth elastic fields; only a genuine stress discontinuity would call for anything sharper.
-
----
-
-## Numerical stability — the Courant-Friedrichs-Lewy condition
-
-For explicit integrators (Euler, fourth-order Runge-Kutta), stability requires that physical information travel no more than one cell per time step:
-
-$$\text{Courant number} = \frac{v\ \Delta t}{\Delta x} \leq 1$$
-
-`Mesh::characteristic_length()` provides $\Delta x$ without exposing the internal mesh structure [v0.1.0](https://github.com/biface/oxiflow/milestone/12). `TimeConfiguration::save_every` limits the size of `SimulationResult` on long simulations.
-
-***
 
 <a name="French"></a>
 # Domaines physiques et équations
 
 [🇬🇧 English](#English) | 🇫🇷 Français
 
+oxiflow résout des problèmes physiques issus de domaines très différents avec une seule machinerie. Cette page explique pourquoi c'est possible : chaque problème est d'abord écrit sous la même forme mathématique, puis cette forme est transformée en quelque chose qu'un ordinateur peut faire avancer dans le temps. Elle s'adresse à un lecteur qui sait lire une équation sans connaître la physique qui est derrière ; chaque symbole est expliqué à sa première apparition.
+
+- [Forme canonique](#forme-canonique)
+- [Domaines physiques](#domaines-physiques)
+- [Systèmes du second ordre en temps](#systèmes-du-second-ordre-en-temps)
+- [Stabilité numérique](#stabilité-numérique)
+- [Pour aller plus loin](#pour-aller-plus-loin)
+
 ---
 
 ## Forme canonique
 
-Tout problème traité par oxiflow s'écrit comme un bilan entre comment un champ change dans le temps et ce qui lui arrive dans l'espace :
+### Champs, positions et vitesses de variation
 
-$$\gamma\ \frac{\partial u}{\partial t} + \delta\ \frac{\partial^2 u}{\partial t^2} = f(u, \mathbf{x}, t), \qquad f(u, \mathbf{x}, t) = S(u, \mathbf{x}, t) - \nabla \cdot F(u, \nabla u)$$
+Un **champ** est une grandeur qui a une valeur en chaque point d'une région et à chaque instant : la température dans une barre de métal, la concentration d'une substance dissoute dans une colonne, la hauteur d'eau dans un chenal. On l'écrit $u(\mathbf{x}, t)$ :
 
-où :
-- $u(\mathbf{x}, t)$ — champ primaire (concentration, température, vitesse…), $\mathbf{x}$ scalaire en 1D, vecteur en $n$ dimensions
-- $F$ — tenseur de flux (advectif, diffusif, dispersif)
-- $S$ — terme source ou de réaction
-- $f(u, \mathbf{x}, t)$ — tout le membre de droite, regroupé en un seul terme : source *moins* divergence de flux, jamais leur somme
-- $\gamma, \delta$ — coefficients neutres sélectionnant l'ordre temporel (distincts de tout $\alpha$/$\beta$ propre à un domaine utilisé plus bas, ex. diffusivité thermique ou module de raideur) : $\delta = 0$ pour le cas premier ordre auquel se ramène chaque domaine ci-dessous ; $\delta \ne 0$ pour un phénomène réellement du second ordre en temps (ex. ondes acoustiques ou élastiques, [dynamique structurale](#dynamique-structurale--systèmes-du-second-ordre) ci-dessous)
+- $t$ est le temps, en secondes sauf mention contraire ;
+- $\mathbf{x}$ est la position. Les lettres grasses désignent des **vecteurs**, des listes de nombres porteuses d'une direction : en trois dimensions $\mathbf{x} = (x, y, z)$, les trois coordonnées d'un point. En une dimension, le long d'une barre ou d'une colonne, la position est un seul nombre $x$ (ou $z$ pour une profondeur ou une hauteur).
 
-### Ce qu'oxiflow intègre réellement
+Le champ varie avec la position et avec le temps. Sa **dérivée partielle** par rapport au temps, $\partial u / \partial t$, est sa vitesse de variation en une position fixe : à quelle vitesse la température monte en un point de la barre, les autres variables étant tenues constantes. Le symbole $\partial$ (un d arrondi) indique que la fonction dépend de plusieurs variables et qu'une seule varie. De même, $\partial u / \partial x$ est la pente du champ selon $x$ à un instant fixé, et $`\partial^2 u / \partial x^2`$, la dérivée de cette pente, mesure sa **courbure** : positive là où le profil est en creux, négative là où il est en bosse.
 
-Aucun intégrateur d'oxiflow ([solveurs explicites](Explicit-solvers) ou [implicites](Implicit-solvers)) ne résout directement le cas $\delta \ne 0$. Tout système du second ordre en temps est ramené au premier ordre *avant même* d'atteindre un solveur, en introduisant la vitesse comme champ auxiliaire $w = \partial u/\partial t$ :
+### Une loi de conservation
 
-$$\frac{\partial u}{\partial t} = w, \qquad \frac{\partial w}{\partial t} = \frac{1}{\delta}\Big(f(u, \mathbf{x}, t) - \gamma w\Big)$$
+La plupart des lois physiques utilisées ici expriment la **conservation** d'une grandeur (masse, chaleur, quantité de mouvement) : elle ne peut ni apparaître ni disparaître, seulement se déplacer ou se transformer. Leur forme commune est
 
-Empiler $\mathbf{u} = (u, w)^\top$ ramène ceci à la même forme que tout solveur attend déjà :
+```math
+\frac{\partial u}{\partial t} + \nabla \cdot F = S
+```
 
-$$\frac{\partial \mathbf{u}}{\partial t} = f(\mathbf{u}, \mathbf{x}, t)$$
+et se lit : *la vitesse à laquelle la quantité varie en un point, plus ce qui s'écoule hors de ce point, égale ce qui y est créé.*
 
-C'est pourquoi, dans les sections ci-dessous, le même symbole $f(u, \mathbf{x}, t)$ désigne à la fois le cas réellement premier ordre ($\delta=0$, $u$ un champ unique) et la forme réduite d'un cas second ordre ($\delta\ne0$, $u \to \mathbf{u} = (u, w)^\top$) — l'intégrateur ne distingue jamais les deux une fois la réduction faite.
+- $u$ est la **densité** de la grandeur conservée : une quantité par unité de volume (moles par litre, joules par mètre cube).
+- $F$ est son **flux** : la quantité qui traverse une surface unité par unité de temps. Il a une direction ; en plusieurs dimensions, c'est donc un vecteur. En une dimension, c'est un nombre dont le signe donne le sens : positif quand la grandeur s'écoule vers les $x$ croissants.
+- $\nabla \cdot F$ (lire *divergence de F*) est la quantité nette qui quitte un point, par unité de volume et par unité de temps ; elle est expliquée plus bas. En une dimension, c'est simplement $\partial F / \partial x$ : si le flux croît le long de $x$, il sort plus à droite qu'il n'entre à gauche, et la quantité entre les deux diminue.
+- $S$ est une **source** : une quantité créée (positive) ou détruite (négative) par unité de volume et par unité de temps, par une réaction chimique, un chauffage, une injection.
 
 ### L'opérateur ∇
 
-$\nabla$ est simplement l'opérateur différentiel $\left(\dfrac{\partial}{\partial x}, \dfrac{\partial}{\partial y}, \dfrac{\partial}{\partial z}\right)$ — un vecteur *de dérivées*, pas une dérivée unique. C'est le même opérateur à chaque apparition ci-dessous ; ce qui change, c'est comment il se combine avec ce sur quoi il agit :
+$\nabla$ (lire *nabla*) est la liste des trois dérivées partielles en espace, $(\partial / \partial x, \partial / \partial y, \partial / \partial z)$. C'est un vecteur *de dérivées*, en attente de ce à quoi l'appliquer. Trois combinaisons apparaissent sur cette page :
 
-- Appliqué directement à un scalaire $u$ : $\nabla u$ — le **gradient**, un *vecteur* (pointe vers la plus forte croissance).
-- Appliqué via un produit scalaire à un vecteur $F$ : $\nabla\cdot F$ — la **divergence**, un *scalaire* (bilan net sortant par unité de volume, réduit le rang de $F$ d'un cran).
-- Appliqué via un produit scalaire à un gradient : $\nabla\cdot\nabla u = \nabla^2 u$ — le **laplacien**, un *scalaire* (courbure nette — de la diffusion sans terme de flux explicite à nommer).
+- Appliqué à un champ $u$, il donne le **gradient** $\nabla u = (\partial u / \partial x, \partial u / \partial y, \partial u / \partial z)$, un vecteur qui pointe là où $u$ croît le plus vite, de longueur égale à ce taux de croissance.
+- Combiné à un vecteur $`F = (F_x, F_y, F_z)`$ par un **produit scalaire** (multiplier les composantes correspondantes et additionner), il donne la **divergence** $`\nabla \cdot F = \partial F_x / \partial x + \partial F_y / \partial y + \partial F_z / \partial z`$, un seul nombre : ce qui sort d'un petit volume autour du point, moins ce qui y entre, par unité de volume.
+- Appliqué deux fois, divergence du gradient, il donne le **laplacien** $`\nabla^2 u = \nabla \cdot \nabla u`$, en une dimension la courbure $`\partial^2 u / \partial x^2`$.
 
-| $u$ | $F$ | $\nabla \cdot F$ |
-|---|---|---|
-| scalaire (concentration, température) | vecteur (flux de matière, flux de chaleur) | scalaire |
-| vecteur (vitesse, champ magnétique) | tenseur rang 2 (contrainte, Maxwell) | vecteur |
+Quand le champ est lui-même un vecteur, une vitesse par exemple, son flux comporte un vecteur par composante : un tableau de nombres indexé par deux directions, appelé **tenseur** (ici d'ordre 2, pour ses deux indices). La divergence s'applique alors ligne par ligne et donne un vecteur. Les [équations en eaux peu profondes](#écoulement-à-surface-libre-eaux-peu-profondes) plus bas en sont l'exemple sur cette page.
 
-$F(u, \nabla u)$ se lit : *le flux dépend de l'état et de son gradient* — couvrant à la fois l'advection ($F \propto u$) et la diffusion ($F \propto \nabla u$) dans une seule notation.
+### Deux flux que l'on retrouve partout
 
-**Une mise en garde de notation, car elle peut réellement prêter à confusion.** $u$ désigne un champ scalaire dans la plupart des domaines ci-dessous (concentration, température) mais un champ vectoriel dans quelques-uns (composantes de vitesse, champ magnétique, la paire déplacement/vitesse $(u, w)^\top$) — le même symbole, des équations d'apparence identique, un rang différent. Là où $u$ est scalaire, $\nabla u$ est sans ambiguïté un vecteur et $\nabla\cdot F$ un scalaire, exactement comme ci-dessus. Là où $u$ est lui-même un vecteur, $\nabla u$ devient un tenseur de rang 2 et $F(u,\nabla u)$ une divergence de ce tenseur — le système de [Saint-Venant](#écoulement-à-surface-libre--saint-venant) ci-dessous en est l'exemple concret le plus clair.
+Deux sortes de flux apparaissent dans presque tous les domaines ci-dessous.
 
-### Structure numérique commune
+- **Advection** : la grandeur est transportée par un écoulement de vitesse $\mathbf{v}$ (en m/s), et $F = \mathbf{v} \cdot u$. En une dimension, une concentration de 2 mol/m³ transportée à 1 mm/s donne un flux de $2 \cdot 10^{-3}$ mole par mètre carré et par seconde, proportionnel aux deux.
+- **Diffusion** : la grandeur s'étale de là où il y en a plus vers là où il y en a moins, à une vitesse proportionnelle à la pente, $F = -D \cdot \nabla u$. Le signe moins la fait s'écouler dans le sens de la descente. $D$ est la **diffusivité**, en m²/s ; la même loi s'appelle loi de Fick pour la matière, loi de Fourier pour la chaleur. Avec $D$ constant, la divergence de ce flux vaut $-D \cdot \nabla^2 u$ : la diffusion remplit un profil en creux et aplatit un profil en bosse.
 
-Quelle que soit la physique, la structure discrète est toujours la même :
+Leur somme donne l'équation d'**advection–diffusion**, en une dimension
 
-```
-u          →  champ discrétisé sur les nœuds du maillage
-∇u         →  gradient approché aux faces (différences finies, volumes finis, FEM)
-∇·F        →  bilan de flux aux faces → valeur nodale
-f(u,x,t)   →  S − ∇·F, assemblé en un seul membre de droite
-∂u/∂t      →  intégrateur temporel (Euler, Runge-Kutta, Dormand-Prince…)
+```math
+\frac{\partial u}{\partial t} + \frac{\partial}{\partial x}\left(v \cdot u - D \cdot \frac{\partial u}{\partial x}\right) = S
 ```
 
-Les sections suivantes montrent, pour huit domaines physiques, comment l'équation originelle se transforme en cette forme unique — chacune se terminant par la paire explicite $u(\mathbf{x},t)$/$f(u,\mathbf{x},t)$, qui est ce qui est réellement discrétisé dans l'espace et intégré dans le temps.
+### D'autres façons d'écrire une loi physique
+
+La forme conservative n'est pas la seule, et le choix n'est pas neutre :
+
+- **Forme non conservative (advective).** Avec une vitesse constante, $`\partial (v \cdot u) / \partial x = v \cdot \partial u / \partial x`$, et l'équation d'advection–diffusion peut s'écrire $`\partial u / \partial t + v \cdot \partial u / \partial x = D \cdot \partial^2 u / \partial x^2 + S`$. Les deux formes disent la même chose là où $u$ est régulier ; à un saut (un choc, un front de concentration), seule la forme conservative garde la bonne vitesse du front ([Intégrateurs spatiaux](Spatial-integrators#lois-de-conservation)). oxiflow accepte les deux : un modèle calcule son second membre comme il l'entend, et plusieurs exemples de référence utilisent la forme advective là où rien ne saute.
+- **Second ordre en temps.** Les ondes et les vibrations font intervenir une accélération, $`\partial^2 u / \partial t^2`$. oxiflow les réécrit en systèmes du premier ordre ; voir [Systèmes du second ordre en temps](#systèmes-du-second-ordre-en-temps).
+- **Forme énergétique (variationnelle).** Une structure au repos prend la forme qui minimise son énergie ; une loi peut s'écrire comme cette minimisation plutôt que comme un bilan. C'est le point de départ naturel des éléments finis, qui arrivent avec les jalons v0.11.0 et v0.12.0 ; ce n'est pas aujourd'hui le point d'entrée d'oxiflow.
+- **Problèmes stationnaires.** Quand rien ne change dans le temps, $\partial u / \partial t = 0$ et la loi devient une équation en espace seul. oxiflow n'a pas de solveur stationnaire dédié : il atteint un état stationnaire en avançant dans le temps jusqu'à ce que la solution ne change plus, à grands pas implicites (la barre à conductivité variable de l'exemple thermique procède ainsi).
+
+oxiflow part de la forme conservative du premier ordre en temps parce qu'elle convient à la méthode des lignes ([Intégration et solveurs numériques](Numerical-integrators#French)) : l'espace est discrétisé d'abord, et il reste un ensemble d'équations différentielles ordinaires en temps que n'importe lequel de ses intégrateurs peut faire avancer.
+
+### Ce qu'oxiflow intègre
+
+En passant le flux dans le second membre, on obtient
+
+```math
+\frac{\partial u}{\partial t} = f, \qquad f = S - \nabla \cdot F
+```
+
+$f$ rassemble tout sauf la dérivée en temps : la source *moins* la divergence. Une fois l'espace discrétisé sur $N$ nœuds, le champ devient la liste de ses $N$ valeurs nodales, notée en gras $\mathbf{u}$, et l'équation devient $d\mathbf{u}/dt = \mathbf{f}(\mathbf{u}, t)$ : une équation différentielle ordinaire par nœud (le $d$ est maintenant droit, puisque seul le temps reste variable).
+
+Dans oxiflow, $\mathbf{f}$ est ce que renvoie `PhysicalModel::compute_physics`. Les ingrédients dont il a besoin (un gradient, un laplacien, un coefficient qui varie le long de la barre, une alimentation mesurée) sont calculés au préalable par des calculateurs de contexte et remis au modèle par leur nom, comme `ContextVariable` ([DA-012](https://github.com/biface/oxiflow/issues/12)) ; un modèle dont le flux est une advection–diffusion standard peut aussi être construit à partir d'un schéma de flux avec `DiscretizedModel` ([Intégrateurs spatiaux](Spatial-integrators#French)). L'état porte une valeur par nœud (`ScalarField`), ou plusieurs quand le problème a plusieurs champs (`VectorField`, une colonne par champ).
+
+```mermaid
+flowchart TD
+    A["Phénomène physique\nchaleur, soluté, eau, champ"] --> B["Loi de conservation\n∂u/∂t + ∇·F = S"]
+    B --> C["Second membre\nf = S − ∇·F"]
+    C --> D["Termes en variables de contexte\ngradient, laplacien, coefficients, données"]
+    C --> E["ou un schéma de flux\nDiscretizedModel"]
+    D --> F["PhysicalModel::compute_physics\nrenvoie f en chaque nœud"]
+    E --> F
+    F --> G["Conditions aux limites\npage Boundary-conditions"]
+    G --> H["Intégrateur temporel\nexplicite ou implicite"]
+```
+
+### Chaque terme, sa difficulté numérique
+
+La physique change d'un domaine à l'autre, mais les mêmes quelques termes reviennent, chacun avec sa difficulté :
+
+| Terme | Forme type | Difficulté numérique | Ce qu'il impose |
+|---|---|---|---|
+| Diffusion | $`D \cdot \partial^2 u / \partial x^2`$ | raideur : un pas explicite doit rester sous $`\Delta x^2 / (2 \cdot D)`$, qui diminue vite avec l'espacement $\Delta x$ | des intégrateurs implicites pour les grilles fines ou les temps longs |
+| Advection | $`v \cdot \partial u / \partial x`$ | des fronts qu'un schéma centré transforme en oscillations ; un pas explicite limité par $\Delta x / \lvert v \rvert$ | des schémas amont, limités ou WENO ; la condition de Courant–Friedrichs–Lewy |
+| Réaction | $k \cdot u$, $u \cdot v^2$ | sa propre échelle de temps, $1/k$, parfois bien plus courte que les autres | la taille du pas, ou un intégrateur implicite |
+| Non-linéarité | $u \cdot \partial u / \partial x$, $K(u)$ | le second membre n'est pas proportionnel à $u$ ; un pas implicite demande la méthode de Newton | [Machinerie de résolution](Solving-machinery#French) |
+| Plusieurs champs | $(u, v)$, $(h, h \cdot u)$ | des équations couplées sur une grille, ou sur plusieurs | `VectorField` ; plusieurs domaines et un couplage |
 
 ---
 
-## Transport chromatographique
+## Domaines physiques
 
-**Phénomène.** Un soluté injecté dans une colonne remplie d'un garnissage solide est entraîné par l'écoulement (advection) tout en se dispersant longitudinalement (dispersion axiale) et en s'échangeant avec la phase stationnaire (adsorption). C'est le cas de référence d'oxiflow, hérité du projet [chromatography](https://github.com/biface/chromatography/) et reformulé sur la base du moteur générique.
+Chaque domaine ci-dessous suit le même plan : le phénomène, son équation avec chaque symbole expliqué, la même équation sous forme canonique, ce qui la rend difficile numériquement, et comment oxiflow la résout. Sept domaines ont un exemple de référence dans le crate ; deux sont couverts par la forme canonique sans exemple, et leur section dit comment on pourrait les modéliser. Les paramètres et résultats cités pour les sept viennent de ces exemples tels qu'ils sont codés dans oxiflow.
 
-**Équation originelle** (bilan de matière sur la phase mobile, colonne 1D) :
+### Transport chromatographique
 
-$$\frac{\partial c}{\partial t} + v\frac{\partial c}{\partial z} = D_{ax}\frac{\partial^2 c}{\partial z^2} - F_{\text{ads}}(c)$$
+**Phénomène.** Une colonne de chromatographie est un tube rempli de grains poreux. Un liquide, la **phase mobile**, la traverse et transporte des substances dissoutes, les **solutés**. Chaque soluté se fixe sur les grains (il s'**adsorbe**) puis s'en détache, plus ou moins fortement. Un soluté qui se fixe davantage avance plus lentement : des solutés différents sortent donc de la colonne à des moments différents, et c'est ainsi qu'on les sépare.
 
-**Transformation.** On regroupe les termes spatiaux en un flux unique $F$ et on identifie le terme source :
+**Équation.** L'exemple de référence utilise le modèle *idéal* : pas d'étalement par dispersion, et les deux phases toujours à l'équilibre. Pour chaque soluté $i$, le long de l'axe $z$ de la colonne :
 
-$$\frac{\partial c}{\partial t} + \frac{\partial}{\partial z}\ \underbrace{\left(v\ c - D_{ax}\frac{\partial c}{\partial z}\right)}_{F} = \underbrace{-F_{\text{ads}}(c)}_{S}$$
+```math
+\frac{\partial c_i}{\partial t} + F_e \cdot \frac{\partial q_i}{\partial t} + u_e \cdot \frac{\partial c_i}{\partial z} = 0
+```
 
-Le flux $F = vc - D_{ax}\ \nabla c$ combine le transport advectif (proportionnel à $c$) et le flux dispersif (proportionnel à $\nabla c$, loi de Fick).
+- $`c_i`$ est la concentration du soluté $i$ dans le liquide, en mol/L ;
+- $`q_i`$ est la quantité adsorbée sur les grains, par unité de volume de grain ;
+- $\varepsilon$ est la **porosité**, la fraction du volume de la colonne occupée par le liquide (0,4 dans l'exemple) ;
+- $`F_e = (1 - \varepsilon)/\varepsilon`$ est le rapport du volume de grain au volume de liquide (1,5) ;
+- $`u_e = v/\varepsilon`$ est la vitesse du liquide entre les grains, $v$ étant le débit par unité de section (2,5 mm/s pour $v$ = 1 mm/s).
 
-En isolant $\partial c/\partial t$, on obtient la forme réellement transmise à un solveur :
+L'**isotherme** dit quelle quantité est adsorbée à l'équilibre, connaissant les concentrations dans le liquide. L'exemple utilise une isotherme de Langmuir compétitive, où les solutés se disputent les mêmes sites, plus un terme linéaire :
 
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S - \nabla\cdot F$$
+```math
+q_i = \lambda \cdot c_i + \frac{\bar{N} \cdot K_i \cdot c_i}{1 + K_1 \cdot c_1 + K_2 \cdot c_2}
+```
 
-$F$ est ce qui déplace le champ dans l'espace sans en créer ni en détruire — ici, advection plus dispersion, transportant le soluté le long de la colonne. $S$ est ce qui change le champ localement, indépendamment du transport — ici, le puits d'adsorption qui retire du soluté de la phase mobile. En substituant les deux :
+$\bar{N}$ est le nombre de sites par unité de volume de grain, $`K_i`$ l'affinité du soluté $i$ pour un site (1,1 et 1,7 L/mol), $\lambda$ la part linéaire (1).
 
-$$f(u,\mathbf{x},t) = -F_{\text{ads}}(c) - \frac{\partial}{\partial z}\left(vc - D_{ax}\frac{\partial c}{\partial z}\right)$$
+**Sous forme canonique.** La quantité conservée du soluté $i$ est ce qui est dans le liquide plus ce qui est sur les grains, $`n_i = c_i + F_e \cdot q_i`$ ; seul le liquide se déplace, et le flux est donc $`u_e \cdot c_i`$ :
 
-**Forme canonique :**
+```math
+\frac{\partial n_i}{\partial t} + \frac{\partial (u_e \cdot c_i)}{\partial z} = 0, \qquad S = 0
+```
 
-| Terme | Rôle | Abstraction oxiflow |
-|---|---|---|
-| $u(z,t) = c(z, t)$ | champ primaire | `ContextValue::ScalarField` |
-| $D_{ax}$ | coefficient de dispersion axiale | `ContextVariable::External { name: "D_ax" }` → `ContextValue::Scalar` |
-| Paramètres _isotherme_ | Henry, capacité, sélectivité… | `ContextVariable::External { name: "…" }` → `ContextValue::Scalar`|
-| Conditions aux limites | Danckwerts (Robin entrée · Neumann sortie) | `BoundaryCondition` ([v0.2.0](https://github.com/biface/oxiflow/milestone/13)) |
-| $f(u,\mathbf{x},t) = -F_{\text{ads}}(c) - \dfrac{\partial}{\partial z}\!\left(vc - D_{ax}\dfrac{\partial c}{\partial z}\right)$ | membre de droite réellement intégré | assemblé par `PhysicalModel::compute_physics()` |
+**Caractère numérique.** Comme $`q_i`$ dépend des deux concentrations, la vitesse $`\partial q_i / \partial t`$ fait intervenir les deux vitesses $`\partial c_1 / \partial t`$ et $`\partial c_2 / \partial t`$ (par la règle de dérivation en chaîne, $`\partial q_i / \partial t = \partial q_i / \partial c_1 \cdot \partial c_1 / \partial t + \partial q_i / \partial c_2 \cdot \partial c_2 / \partial t`$). En chaque nœud, les deux équations forment donc un petit système de deux équations à deux inconnues, les deux vitesses, à résoudre avant de les connaître. Et avec une isotherme de Langmuir, les fortes concentrations avancent plus vite que les faibles : les fronts se raidissent en sauts (des chocs). C'est un problème de transport avec fronts.
 
-Nombre de Péclet : $\text{Pe} = vL/D_{ax}$. Pour $\text{Pe} > 50$, les conditions aux limites de Dirichlet simplifié sont acceptables ; sinon les conditions de Danckwerts (Robin entrée, Neumann sortie) sont requises.
+**Avec oxiflow.** L'état est un `VectorField` à une colonne par soluté. Le modèle (`rsc/models/langmuir_multi.rs`) résout le système deux par deux en chaque nœud et lit la pente $`\partial c_i / \partial z`$ dans un gradient décentré amont d'ordre 1 (`FDGradientCalculator`, `FDScheme::Backward`), monotone à travers les fronts. L'alimentation suit un profil `TemporalInjection::SustainedStep`, que le modèle utilise lui-même comme valeur en amont du nœud d'entrée : son état est un `VectorField`, auquel les conditions aux limites du crate ne s'appliquent pas. RK4 le fait avancer avec un pas de 0,5 s, à un nombre de Courant voisin de 0,5. La théorie de l'équilibre donne le temps d'arrivée exact des deux fronts et la hauteur du *roll-up*, le plateau où le soluté le moins retenu sort au-dessus de sa concentration d'alimentation (29 % au-dessus ici), déplacé par l'autre. Avec de la dispersion, l'entrée prend une condition de Danckwerts ([Conditions aux limites](Boundary-conditions#les-conditions-de-danckwerts)).
 
-**Outillage recommandé.** Les isothermes non linéaires produisent couramment des fronts de concentration raides (chocs auto-raidissants en adsorption compétitive de type Langmuir), donc un schéma WENO ou le mélange adaptatif, décrits sur la page des [intégrateurs spatiaux](Spatial-integrators), conviennent mieux qu'un schéma en volumes finis brut. Le côté temporel doit-il être [implicite](Implicit-solvers) ou peut-il rester [explicite](Explicit-solvers) : tout dépend de l'échelle de temps propre de la cinétique d'adsorption par rapport à la convection — un équilibre local rapide (un terme d'adsorption $F_{\text{ads}}$ raide) appelle Euler implicite ou la formule de différentiation rétrograde d'ordre 2 ; une cinétique réellement limitante (pas raide) laisse la méthode de Runge-Kutta d'ordre 4 ou la méthode de Dormand-Prince s'associer naturellement au même schéma spatial d'ordre élevé, en suivant le [principe d'appariement des ordres](Numerical-integrators).
+Exemple : [analyse frontale compétitive](Example-competitive-frontal-analysis#French), `competitive_frontal_analysis`.
+
+### Transfert thermique transitoire
+
+**Phénomène.** La chaleur traverse un solide des zones chaudes vers les zones froides ; une barre chauffée à un bout se réchauffe progressivement sur sa longueur.
+
+**Équation.** Le long d'une barre d'axe $x$ :
+
+```math
+\rho \cdot c_p \cdot \frac{\partial T}{\partial t} = \frac{\partial}{\partial x}\left(\lambda \cdot \frac{\partial T}{\partial x}\right) + Q
+```
+
+- $T$ est la température, en °C ou en K ;
+- $\rho$ est la masse volumique (7850 kg/m³ pour l'acier) et $`c_p`$ la chaleur massique, l'énergie nécessaire pour réchauffer un kilogramme d'un degré (460 J/(kg·K)) ; leur produit est la chaleur stockée par unité de volume et par degré ;
+- $\lambda$ est la conductivité thermique (50 W/(m·K)), qui peut varier le long de la barre ;
+- $Q$ est une source de chaleur par unité de volume, en W/m³.
+
+**Sous forme canonique.** La quantité conservée est la chaleur contenue, $`\rho \cdot c_p \cdot T`$, le flux est la loi de Fourier $`F = -\lambda \cdot \partial T / \partial x`$ et la source est $Q$. En divisant par $`\rho \cdot c_p`$ quand il est constant, on obtient une équation de diffusion pour $T$, de **diffusivité thermique** $`\alpha = \lambda / (\rho \cdot c_p)`$, environ $1{,}39 \cdot 10^{-5}$ m²/s pour l'acier.
+
+**Caractère numérique.** Diffusion pure, donc raide : sur une barre de 0,1 m avec 1 mm entre nœuds, un pas explicite devrait rester sous $`\Delta x^2 / (2 \cdot \alpha) \approx 0{,}036`$ s, alors que le mode de refroidissement le plus lent prend environ 73 s. Deux mille pas explicites pour une constante de temps : c'est le cas des intégrateurs implicites.
+
+**Avec oxiflow.** Deux cas partagent un même modèle. Pour une conductivité qui varie le long de la barre, le modèle développe la dérivée, $`\lambda \cdot T'' + \lambda' \cdot T'`$ (un prime désigne $\partial / \partial x$), et lit quatre valeurs de contexte : le laplacien et le gradient centré de $T$ (`FDLaplacianCalculator`, `FDGradientCalculator`), et $\lambda$ et sa dérivée comme champs de coefficients (`CoefficientField::of_x`). Les deux extrémités sont tenues par des conditions `Dirichlet`. Une barre homogène qui refroidit depuis 100 °C, extrémités tenues à 20 °C, avance par Crank–Nicolson et BDF2 à pas de 0,5 s et se compare à la solution exacte en série de Fourier ; une barre dont la conductivité double d'un bout à l'autre est menée à son état stationnaire par Euler implicite à pas de 50 s et se compare au profil logarithmique exact.
+
+Exemple : `heat_transfer_1d`.
+
+### Systèmes de réaction–diffusion
+
+**Phénomène.** Des espèces chimiques qui diffusent et réagissent entre elles peuvent s'organiser en motifs spatiaux (taches, bandes, impulsions qui se divisent), même à partir d'un état presque uniforme. Le modèle de Gray–Scott en est l'exemple classique : une substance $U$ est apportée et transformée en un autocatalyseur $V$ (une espèce qui accélère sa propre production), lequel est éliminé.
+
+**Équation.** Sous forme adimensionnée (sans unités), sur un anneau :
+
+```math
+\frac{\partial u}{\partial t} = D_u \cdot \frac{\partial^2 u}{\partial x^2} - u \cdot v^2 + F \cdot (1 - u), \qquad \frac{\partial v}{\partial t} = D_v \cdot \frac{\partial^2 v}{\partial x^2} + u \cdot v^2 - (F + k) \cdot v
+```
+
+- $u$ et $v$ sont les concentrations des deux espèces ;
+- $`D_u`$ et $`D_v`$ sont leurs diffusivités ($2 \cdot 10^{-5}$ et $10^{-5}$) ;
+- $u \cdot v^2$ est la vitesse de réaction, qui transforme $U$ en $V$ ;
+- $F$ est le débit d'apport de $U$, $k$ la vitesse d'élimination de $V$.
+
+**Sous forme canonique.** Deux champs, chacun avec un flux diffusif et une source faite des termes de réaction. Les équations ne sont couplées que par leurs sources.
+
+**Caractère numérique.** Le terme de réaction est non linéaire et couple les deux champs ; les motifs apparaissent parce que les deux espèces diffusent à des vitesses différentes (une *instabilité de Turing*), si bien que le résultat est sensible à la précision de la diffusion comme de la réaction.
+
+**Avec oxiflow.** L'état est un `VectorField` à deux colonnes, $u$ et $v$ ; le modèle lit le laplacien de chaque colonne dans un `FDLaplacianCalculator` construit pour cette composante. L'anneau est refermé par le modèle lui-même : le calculateur prend des stencils décentrés aux deux nœuds d'extrémité, et le modèle les remplace par le stencil centré à travers la fermeture, le nœud $n - 1$ étant suivi du nœud 0. oxiflow n'a pas de condition périodique pour les différences finies. RK4 fait avancer les deux cas. Les taux de croissance de petits modes se comparent aux taux exacts des équations linéarisées, et les impulsions auto-réplicantes à leur nombre à trois instants.
+
+Exemple : `gray_scott_1d`.
+
+### Écoulement en milieu poreux
+
+**Phénomène.** L'eau circule dans un sol ou une roche à travers ses pores. Quand une couche d'argile saturée est chargée brusquement (par un bâtiment, un remblai), l'eau des pores porte d'abord la charge sous forme de **surpression interstitielle** ; cette pression se dissipe ensuite à mesure que l'eau s'évacue lentement, et l'argile se tasse. C'est la **consolidation**.
+
+**Équation.** L'équation de Terzaghi, selon la profondeur $z$ :
+
+```math
+\frac{\partial u}{\partial t} = c_v \cdot \frac{\partial^2 u}{\partial z^2}
+```
+
+- $u$ est la surpression interstitielle, en Pa (100 kPa au départ dans l'exemple) ;
+- $`c_v`$ est le **coefficient de consolidation**, en m²/s, qui combine la facilité avec laquelle l'eau traverse l'argile (sa perméabilité) et la compressibilité de l'argile sous la charge (1 m²/an dans l'exemple).
+
+Elle découle de deux lois : la loi de Darcy, selon laquelle l'eau s'écoule dans le sens de la descente de pression à un débit fixé par la perméabilité, et la conservation de l'eau, qui relie l'eau qui quitte un volume à la compression de l'argile.
+
+**Sous forme canonique.** Une équation de diffusion pour la pression, de flux $`F = -c_v \cdot \partial u / \partial z`$, sans source.
+
+**Caractère numérique.** Encore de la diffusion, sur des échelles de temps longues : sur une couche de 4 m drainée sur ses deux faces, le temps caractéristique est $`H^2 / c_v`$ = 4 ans pour un chemin de drainage $H$ = 2 m, alors qu'un pas explicite sur des cellules de 4 cm devrait rester sous 7 heures environ.
+
+**Avec oxiflow.** Le modèle est une seule valeur de contexte, le laplacien de la pression, multiplié par $`c_v`$. Les faces drainées sont tenues à zéro par des conditions `Dirichlet`. BDF2 le fait avancer à pas d'un peu plus d'une semaine, comparé à la solution en série de Terzaghi, pour les profils de pression comme pour le degré moyen de consolidation.
+
+Exemple : `consolidation_1d`.
+
+**Sans exemple : les sols non saturés (équation de Richards).** Au-dessus de la nappe, les pores contiennent de l'eau et de l'air, et la facilité d'écoulement dépend fortement de l'humidité du sol. L'équation de Richards, $`\partial \theta / \partial t = \partial / \partial z \left(K(h) \cdot (\partial h / \partial z + 1)\right)`$, avec $\theta$ la teneur en eau, $h$ la charge de succion et $K(h)$ la conductivité, a la même forme conservative, avec une diffusivité qui dépend de la solution elle-même. On pourrait la modéliser par un `PhysicalModel` qui calcule $K$ à partir de l'état à chaque évaluation et lit le gradient de $h$ dans un calculateur ; la forte non-linéarité demande un intégrateur implicite avec la méthode de Newton. Aucun exemple de référence ne la couvre, et aucun jalon n'en porte un.
+
+### Écoulement à surface libre (eaux peu profondes)
+
+**Phénomène.** Dans une rivière, un chenal ou un lac, l'eau est bien moins profonde que longue. On peut alors moyenner sa hauteur et sa vitesse sur la profondeur, et décrire l'écoulement par deux champs le long du chenal : la hauteur d'eau et la vitesse moyennée sur la hauteur. Ce sont les équations en **eaux peu profondes**, ou de **Saint-Venant**. Un lahar, un écoulement d'eau chargée de débris volcaniques, suit les mêmes équations avec des termes supplémentaires pour les solides qu'il transporte.
+
+**Équation.** Pour un chenal d'axe $x$ :
+
+```math
+\frac{\partial h}{\partial t} + \frac{\partial (h \cdot u)}{\partial x} = 0, \qquad \frac{\partial (h \cdot u)}{\partial t} + \frac{\partial}{\partial x}\left(h \cdot u^2 + \frac{g \cdot h^2}{2}\right) = -g \cdot h \cdot \frac{\partial b}{\partial x} - \frac{\tau}{\rho}
+```
+
+- $h$ est la hauteur d'eau et $u$ la vitesse moyennée sur la hauteur ; $h \cdot u$ est le débit par unité de largeur, en m²/s ;
+- $g$ est l'accélération de la pesanteur (9,81 m/s²) ;
+- $b$ est la cote du fond, dont la pente entraîne l'écoulement ;
+- $\tau$ est le frottement du fond sur l'écoulement, $\rho$ la masse volumique de l'eau.
+
+La première équation conserve le volume d'eau, la seconde sa quantité de mouvement (masse fois vitesse) : $h \cdot u^2$ est la quantité de mouvement transportée par l'écoulement, $g \cdot h^2/2$ la poussée de la pression hydrostatique.
+
+**Sous forme canonique.** Ici le champ est un vecteur, $(h, h \cdot u)$, et son flux aussi, $(h \cdot u, h \cdot u^2 + g \cdot h^2/2)$, un flux par grandeur conservée. La pente du fond et le frottement sont des sources. Le modèle de lahar ajoute deux grandeurs conservées, le volume de solides et la cote du fond, que l'érosion et le dépôt font varier.
+
+**Caractère numérique.** L'information se propage aux vitesses $u \pm \sqrt{g \cdot h}$, et le flux est non linéaire : les fronts se raidissent en **ressauts** (des sauts mobiles de la surface de l'eau). C'est le cas typique d'un schéma de volumes finis conservatif avec limiteur, dont le pas explicite est limité par la condition de Courant–Friedrichs–Lewy sur l'onde la plus rapide.
+
+**Avec oxiflow.** Le modèle de lahar (`rsc/models/lahar_*.rs`, quatre champs conservés dans un `VectorField`) définit son propre `FluxDivergenceOperator` : un flux de Rusanov sur une reconstruction limitée par MinMod ([Intégrateurs spatiaux](Spatial-integrators#monotonie-et-théorème-de-godunov)). L'exemple de référence fait descendre un lahar dans un chenal de 4 km jusqu'à un lac de 15 m de profondeur : chenal et lac sont deux domaines sur leurs propres grilles, avancés ensemble par `MultiDomainOrchestrator` et couplés seulement par deux `CouplingOperator`, qui font passer le débit sortant du chenal par-dessus la lèvre dans le lac. Euler explicite fait avancer les deux avec un pas de 0,1 s, à un nombre de Courant voisin de 0,3. L'exemple vérifie que la masse et les solides passent d'une grille à l'autre sans perte, et que le ressaut dans le lac respecte les relations de saut de Rankine–Hugoniot, les lois de conservation écrites à travers un saut.
+
+Exemple : `lahar_lake_wave`.
+
+### Diffusion magnétique résistive
+
+**Phénomène.** Quand on établit un champ magnétique près d'un métal, il n'y entre pas d'un coup : les courants induits dans le conducteur s'opposent au changement, et le champ pénètre progressivement, d'autant plus vite que le conducteur est mauvais.
+
+**Équation.** Pour la composante $B$ du champ parallèle à une surface plane, à la profondeur $x$ sous elle :
+
+```math
+\frac{\partial B}{\partial t} = \eta \cdot \frac{\partial^2 B}{\partial x^2}, \qquad \eta = \frac{1}{\mu_0 \cdot \sigma}
+```
+
+- $B$ est le champ magnétique, en tesla ;
+- $\sigma$ est la conductivité électrique du métal, en siemens par mètre ($5{,}96 \cdot 10^7$ S/m pour le cuivre) ;
+- $`\mu_0 = 4 \pi \cdot 10^{-7}`$ H/m est la perméabilité magnétique du vide, une constante ;
+- $\eta$ est la **diffusivité magnétique**, en m²/s (environ $1{,}3 \cdot 10^{-2}$ m²/s pour le cuivre).
+
+Elle se déduit des équations de Maxwell en négligeant le courant de déplacement, l'approximation habituelle dans un bon conducteur.
+
+**Sous forme canonique.** Une équation de diffusion pour $B$, de flux $`F = -\eta \cdot \partial B / \partial x`$, sans source. Le champ pénètre jusqu'à une profondeur qui croît comme $\sqrt{\eta \cdot t}$.
+
+**Caractère numérique.** Une diffusion raide, à forte diffusivité : avec 0,25 mm entre nœuds, un pas explicite dans le cuivre devrait rester sous $2{,}3 \cdot 10^{-6}$ s environ.
+
+**Avec oxiflow.** Une seule valeur de contexte, le laplacien de $B$, multiplié par $\eta$ ; des conditions `Dirichlet` à la surface et à la face opposée. BDF2 à pas de $10^{-5}$ s, quatre fois la limite explicite, comparé à la solution exacte pour un conducteur épais et à la loi d'échelle de la profondeur de pénétration.
+
+Exemple : `magnetic_diffusion_1d`.
+
+### Équation de Burgers visqueuse
+
+**Phénomène.** L'équation de Burgers est un modèle de mécanique des fluides sans matériau particulier derrière : une vitesse qui se transporte elle-même, de sorte que les zones rapides rattrapent les lentes et que les fronts se raidissent, et une viscosité qui les adoucit. Elle sert à éprouver les schémas sur la concurrence entre raidissement et diffusion, et ici à étudier une **couche limite**, la mince région près d'une paroi où la vitesse tombe à zéro.
+
+**Équation.** Sous forme adimensionnée :
+
+```math
+\frac{\partial u}{\partial t} + u \cdot \frac{\partial u}{\partial x} = \nu \cdot \frac{\partial^2 u}{\partial x^2}
+```
+
+- $u$ est la vitesse, en unités de la vitesse d'arrivée ;
+- $\nu$ est la viscosité, l'inverse du **nombre de Reynolds** $\text{Re}$, qui compare le transport par l'écoulement à l'adoucissement par la viscosité.
+
+**Sous forme canonique.** Puisque $u \cdot \partial u / \partial x = \partial (u^2/2) / \partial x$, le flux est $`F = u^2/2 - \nu \cdot \partial u / \partial x`$, sans source.
+
+**Caractère numérique.** Une advection non linéaire qui forme des fronts d'épaisseur voisine de $\nu$, et une diffusion d'autant plus raide que la grille est affinée pour les résoudre.
+
+**Avec oxiflow.** Le modèle (`rsc/models/viscous_burgers.rs`) utilise la forme advective et lit le gradient centré et le laplacien de $u$ dans deux calculateurs. Un choc visqueux arrive sur une paroi où des conditions `Dirichlet` tiennent la vitesse à zéro, et se relaxe en une couche limite stationnaire ; RK4 le fait avancer, et la couche se compare à son profil exact pour trois nombres de Reynolds.
+
+Exemple : `burgers_boundary_layer`.
+
+### Transport électrochimique (sans exemple)
+
+**Phénomène.** Dans un électrolyte (une batterie, une cellule électrochimique, une membrane biologique), les ions dissous se déplacent par diffusion et sont en outre poussés par le champ électrique, les ions positifs dans un sens, les négatifs dans l'autre.
+
+**Équation.** L'équation de Nernst–Planck donne le flux de chaque ion $i$ :
+
+```math
+\frac{\partial c_i}{\partial t} + \nabla \cdot F_i = S_i, \qquad F_i = -D_i \cdot \nabla c_i - \frac{z_i \cdot D_i \cdot \mathcal{F}}{R \cdot T} \cdot c_i \cdot \nabla \phi
+```
+
+- $`c_i`$ est la concentration de l'ion $i$ et $`D_i`$ sa diffusivité ;
+- $`z_i`$ est son nombre de charge (+1, −2…) ;
+- $\phi$ est le potentiel électrique, en volts ; $-\nabla \phi$ est le champ électrique ;
+- $\mathcal{F}$ est la constante de Faraday, $R$ la constante des gaz parfaits et $T$ la température : $`\mathcal{F} / (R \cdot T)`$ convertit un potentiel en poussée sur une charge.
+
+Le potentiel dépend lui-même des charges : soit par l'équation de Poisson, soit, loin des électrodes, par la condition que la solution reste électriquement neutre.
+
+**Comment on pourrait le modéliser.** Les concentrations formeraient un `VectorField`, une colonne par ion, chacune avec un flux sous forme canonique. La difficulté est le potentiel : il n'avance pas dans le temps, il se recalcule à partir des concentrations à chaque évaluation, en résolvant une équation en espace. Un calculateur de contexte pourrait le fournir au modèle, comme il fournit aujourd'hui un gradient. Aucun exemple de référence ne couvre ce domaine, et aucun jalon n'en porte un.
 
 ---
 
-## Transfert thermique transitoire
+## Systèmes du second ordre en temps
 
-**Phénomène.** La chaleur se conserve : la variation d'énergie interne d'un volume de contrôle est égale au flux conductif net entrant (loi de Fourier : $\mathbf{q} = -\lambda\nabla T$) plus les sources volumiques (effet Joule, réaction chimique, rayonnement absorbé…).
+**Le problème.** Les vibrations et les ondes font intervenir une **accélération**, la dérivée seconde en temps. Une corde vibrante obéit à l'équation des ondes, $`\partial^2 u / \partial t^2 = c^2 \cdot \partial^2 u / \partial x^2`$, avec $u$ le déplacement de la corde et $c$ la vitesse des ondes le long de celle-ci. Une structure discrétisée obéit à $`M \cdot \ddot{u} + C \cdot \dot{u} + K \cdot u = f`$, où un point désigne une dérivée en temps ($\dot{u}$ est la vitesse, $\ddot{u}$ l'accélération), $M$ porte les masses, $C$ l'amortissement, $K$ les raideurs et $f$ les forces appliquées.
 
-**Équation originelle** (bilan d'énergie) :
+**La réduction d'ordre.** Les intégrateurs d'oxiflow font avancer des équations du premier ordre. Une équation du second ordre devient deux équations du premier ordre en prenant la vitesse $w = \partial u / \partial t$ comme second champ :
 
-$$\rho C_p \frac{\partial T}{\partial t} = \nabla \cdot (\lambda \nabla T) + Q(\mathbf{x}, t)$$
+```math
+\frac{\partial u}{\partial t} = w, \qquad \frac{\partial w}{\partial t} = c^2 \cdot \frac{\partial^2 u}{\partial x^2}
+```
 
-**Transformation.** On divise par $\rho C_p$ et on transfère le terme de flux au membre gauche :
+L'état devient un `VectorField` à deux colonnes, le déplacement et la vitesse, et chaque intégrateur s'applique sans changement ([DD-030](https://github.com/biface/oxiflow/issues/81)). Le prix est un état deux fois plus grand.
 
-$$\frac{\partial T}{\partial t} + \nabla \cdot \underbrace{\ \left(-\frac{\lambda}{\rho C_p}\nabla T\right)}_{F} = \underbrace{\frac{Q}{\rho C_p}}_{S}$$
+**D'autres méthodes, absentes d'oxiflow.** Le calcul des structures travaille d'ordinaire directement sur la forme du second ordre : la méthode de Newmark et sa variante de Hilber–Hughes–Taylor, réglées pour amortir les hautes fréquences parasites. Les méthodes de Runge–Kutta–Nyström exploitent la structure du second ordre pour économiser des évaluations. Les méthodes symplectiques (Störmer–Verlet) conservent l'énergie d'un système non amorti sur des temps très longs. Une famille de Runge–Kutta–Nyström dédiée a été étudiée et non retenue, la réduction d'ordre couvrant tous les cas visés ; aucune de ces méthodes n'est portée par un jalon.
 
-En isolant $\partial T/\partial t$, on obtient la forme réellement transmise à un solveur :
+**Ce que l'intégrateur fait à l'énergie.** Sans amortissement, une vibration garde son amplitude indéfiniment. Un système réduit, avancé numériquement, ne la garde pas forcément. Pour un oscillateur de pulsation $\omega = 1$ et un pas $\Delta t = 0{,}1$, une période prend environ 63 pas, et après une période l'amplitude a été multipliée par :
 
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S - \nabla\cdot F$$
-
-$F$ est le flux conductif — la chaleur se déplaçant dans l'espace, du chaud vers le froid, selon la loi de Fourier — sans rien créer ni détruire par lui-même. $S$ est la source volumique — effet Joule, réaction, rayonnement absorbé — ajoutée ou retirée localement, indépendamment de la conduction. Avec $\alpha = \lambda/\rho C_p$ (diffusivité thermique) constante, substituer les deux effondre la divergence de flux en un laplacien :
-
-$$f(u,\mathbf{x},t) = \frac{Q}{\rho C_p} + \alpha\ \nabla^2 T$$
-
-**Forme canonique :**
-
-| Terme | Rôle | Abstraction oxiflow |
+| Intégrateur | Facteur par pas | Après une période |
 |---|---|---|
-| $u(\mathbf{x},t) = T(\mathbf{x}, t)$ | champ de température | `ContextValue::ScalarField` |
-| $\alpha = \lambda/\rho C_p$ | diffusivité thermique | `ContextVariable::External { name: "alpha" }` → `ContextValue::Scalar` |
-| conditions aux limites | Dirichlet · Neumann · Robin | `BoundaryCondition` ([v0.2.0](https://github.com/biface/oxiflow/milestone/13)) |
-| $f(u,\mathbf{x},t) = \dfrac{Q}{\rho C_p} + \alpha\ \nabla^2 T$ | membre de droite réellement intégré | assemblé par `PhysicalModel::compute_physics()` |
+| Euler explicite | 1,0050 | 1,37 : croît, instable |
+| Euler implicite | 0,9950 | 0,73 : fortement amortie |
+| Crank–Nicolson | 1 | 1 : conservée |
+| RK4 | $1 - 7 \cdot 10^{-9}$ | $1 - 4 \cdot 10^{-7}$ : presque conservée |
 
-**Outillage recommandé.** C'est de la diffusion pure, sans front à capturer, donc un simple schéma en différences finies ou en volumes finis, décrits sur la page des [intégrateurs spatiaux](Spatial-integrators), suffit — un schéma WENO ou un limiteur ajouterait du coût sans rien apporter. La limite de stabilité diffusive (le pas de temps doit décroître avec le carré du pas d'espace) rend un intégrateur explicite prohibitivement coûteux sur un maillage fin ; [Euler implicite ou Crank-Nicolson](Implicit-solvers) supprime entièrement cette restriction. La précision au second ordre de Crank-Nicolson en fait généralement le meilleur choix par défaut ici — rien dans ce domaine ne force un comportement assez raide pour que son absence de L-stabilité pose un problème en pratique.
+Pour une vibration, le choix de l'intégrateur est donc un choix physique autant que numérique : Euler implicite retire une énergie que le système ne perd pas.
+
+**Comment on pourrait modéliser une structure.** Une corde ou une barre tendue n'a besoin que de la dérivée seconde du déplacement : un modèle lirait le laplacien de la première colonne (`FDLaplacianCalculator` avec `with_component`) et renverrait la colonne des vitesses et l'accélération. Aucun exemple de référence ne la couvre, et aucun jalon n'en porte un.
 
 ---
 
-## Systèmes réaction-diffusion
+## Stabilité numérique
 
-**Phénomène.** Deux espèces chimiques (ou biologiques) diffusent dans un milieu et réagissent localement. Selon le rapport des diffusivités $D_u/D_v$ et la cinétique choisie, ces systèmes produisent spontanément des structures spatiales périodiques (instabilité de Turing, motifs de Gray–Scott, oscillations de type FitzHugh–Nagumo). Ils sont le paradigme du phénomène d'auto-organisation en milieu réactif.
+Un intégrateur explicite n'est stable que si son pas est plus court que le processus le plus rapide que contiennent les équations. Trois limites reviennent d'un domaine à l'autre ; pour Euler explicite, avec un laplacien centré :
 
-**Équations originelles** (système couplé ; cinétique de réaction renommée $R_u$/$R_v$ ici, puisque $f$/$g$ entrerait sinon en collision avec le $f(u,\mathbf{x},t)$ canonique utilisé sur toute cette page) :
-
-$$\frac{\partial u}{\partial t} = D_u\ \nabla^2 u + R_u(u, v), \qquad \frac{\partial v}{\partial t} = D_v\ \nabla^2 v + R_v(u, v)$$
-
-**Transformation.** Chaque équation se met sous forme canonique indépendamment ; le couplage passe par $S$ :
-
-$$\frac{\partial u}{\partial t} + \nabla \cdot \underbrace{(-D_u\ \nabla u)}_{F_u} = \underbrace{R_u(u, v)}_{S_u}$$
-
-$$\frac{\partial v}{\partial t} + \nabla \cdot \underbrace{(-D_v\ \nabla v)}_{F_v} = \underbrace{R_v(u, v)}_{S_v}$$
-
-En isolant les deux dérivées temporelles, on obtient la forme vectorielle réellement transmise à un solveur :
-
-$$\frac{\partial \mathbf{u}}{\partial t} = f(\mathbf{u},\mathbf{x},t), \qquad \mathbf{u} = (u,v)^\top$$
-
-$F_u$/$F_v$ sont ce que la diffusion de chaque espèce déplace dans l'espace, chacune de son côté ; $S_u = R_u$/$S_v = R_v$ sont ce que la cinétique de réaction locale crée ou consomme, indépendamment du transport — exactement là où les deux espèces se couplent, puisque $R_u$ dépend de $v$ et $R_v$ de $u$. En substituant les deux composantes :
-
-$$f(\mathbf{u},\mathbf{x},t) = \bigl(\ R_u(u,v) + D_u\ \nabla^2 u,\ \ R_v(u,v) + D_v\ \nabla^2 v\ \bigr)^\top$$
-
-**Forme canonique :**
-
-| Terme | Rôle | Abstraction oxiflow |
+| Processus | Limite sur le pas | Origine |
 |---|---|---|
-| $\mathbf{u}(\mathbf{x},t) = (u, v)^\top$ | état multi-composant | `ContextValue::VectorField` ($n_\text{nœuds} \times 2$) |
-| $D_u,\ D_v$ | diffusivités des espèces | `ContextVariable::External { name: "D_u" }`, `"D_v"` → `ContextValue::Scalar` |
-| $f(\mathbf{u},\mathbf{x},t) = \bigl(R_u(u,v)+D_u\nabla^2 u,\ \ R_v(u,v)+D_v\nabla^2 v\bigr)^\top$ | membre de droite réellement intégré — couplage non linéaire via $R_u$/$R_v$ | assemblé par `PhysicalModel::compute_physics()` |
+| Advection à la vitesse $v$ | $`\Delta t \le \Delta x / \lvert v \rvert`$ | la condition de Courant–Friedrichs–Lewy : une onde ne doit pas traverser plus d'une cellule par pas |
+| Diffusion de diffusivité $D$ | $`\Delta t \le \Delta x^2 / (2 \cdot D)`$ | le mode diffusif le plus rapide, qui diminue avec le carré de l'espacement |
+| Réaction de vitesse $k$ | $`\Delta t \le 2 / k`$ | pour $du/dt = -k \cdot u$, un pas multiplie $u$ par $1 - k \cdot \Delta t$, qui doit rester entre −1 et 1 |
 
-Support multi-composant complet au jalon [v0.3.0](https://github.com/biface/oxiflow/milestone/14).
+Les autres méthodes explicites changent les constantes, pas la forme : RK4 admet environ 1,4 fois la limite diffusive d'Euler explicite, ce qui explique que l'exemple de Burgers garde $`\nu \cdot \Delta t / \Delta x^2`$ à 0,6 au plus. Les intégrateurs implicites lèvent ces limites pour la stabilité, et le pas se choisit alors pour la précision ([Intégration temporelle](Temporal-integration#French)).
 
-**Outillage recommandé.** Les régimes excitables ou à motifs (Gray–Scott, FitzHugh–Nagumo) développent des fronts mobiles assez raides pour nécessiter un schéma WENO ou le mélange adaptatif, décrits sur la page des [intégrateurs spatiaux](Spatial-integrators), plutôt qu'un simple schéma en différences finies ou en volumes finis. Les cinétiques de réaction $R_u$ et $R_v$ sont souvent bien plus rapides que la diffusion — réellement raides — exactement le cas pour lequel existent les [intégrateurs implicites](Implicit-solvers). Si seul le terme de réaction est raide tandis que la diffusion reste modérée, l'[approche mixte implicite-explicite](Temporal-integration) (diffusion explicite, réaction implicite) évite de payer une résolution implicite complète sur tout le membre de droite.
+Dans les exemples de référence :
+
+| Exemple | Processus le plus rapide | Limite explicite | Pas utilisé | Intégrateur |
+|---|---|---|---|---|
+| Chromatographie | advection, 0,65 mm/s au plus, $\Delta z$ = 0,625 mm | environ 1 s | 0,5 s | RK4 |
+| Thermique, barre d'acier | diffusion, $\Delta x$ = 1 mm | 0,036 s | 0,5 s et 50 s | Crank–Nicolson, BDF2, Euler implicite |
+| Consolidation | diffusion, $\Delta z$ = 4 cm | environ 7 heures | environ 7 jours | BDF2 |
+| Diffusion magnétique, cuivre | diffusion, $\Delta x$ = 0,25 mm | $2{,}3 \cdot 10^{-6}$ s | $10^{-5}$ s | BDF2 |
+| Lahar et lac | ondes à $u + \sqrt{g \cdot h}$, $\Delta x$ = 5 m | environ 0,3 s | 0,1 s | Euler explicite |
+
+Les exemples diffusifs utilisent des intégrateurs implicites, avec des pas de quatre à plus de mille fois la limite explicite ; les exemples de transport utilisent des intégrateurs explicites en deçà.
 
 ---
 
-## Écoulement en milieu poreux — Darcy / Richards
-
-**Phénomène.** L'eau s'écoule dans un sol sous l'effet d'un gradient de potentiel hydraulique $\psi$ (pression + gravité). En zone saturée, la loi de Darcy est linéaire. En zone non saturée, la conductivité hydraulique $K(\theta)$ dépend fortement de la teneur en eau $\theta$ — c'est l'équation de Richards, qui gouverne l'infiltration, le drainage et la redistribution de l'eau dans les sols.
-
-**Équation originelle** (conservation du volume d'eau) :
-
-$$\frac{\partial \theta}{\partial t} = \nabla \cdot \bigl(K(\theta)\ \nabla \psi\bigr)$$
-
-**Transformation.** On transfère le terme de flux au membre gauche :
-
-$$\frac{\partial \theta}{\partial t} + \nabla \cdot \underbrace{\bigl(-K(\theta)\ \nabla \psi\bigr)}_{F} = \underbrace{0}_{S}$$
-
-En isolant $\partial\theta/\partial t$, on obtient la forme réellement transmise à un solveur :
-
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S - \nabla\cdot F$$
-
-$F$ est le flux de Darcy — l'eau se déplaçant dans l'espace poral sous le gradient de potentiel hydraulique, seul mécanisme à l'œuvre ici. $S = 0$ : rien n'est créé ni détruit localement, le volume d'eau est exactement conservé. En substituant :
-
-$$f(u,\mathbf{x},t) = \nabla\cdot\bigl(K(\theta)\ \nabla\psi\bigr)$$
-
-**Forme canonique :**
-
-| Terme | Rôle | Abstraction oxiflow |
-|---|---|---|
-| $u(\mathbf{x},t) = \theta(\mathbf{x}, t)$ | teneur en eau volumique | `ContextValue::ScalarField` |
-| $\psi$ | potentiel hydraulique | `ContextValue::ScalarField` |
-| $K(\theta)$ | conductivité non linéaire | `ContextCalculator` dédié → `ContextValue::ScalarField` |
-| $f(u,\mathbf{x},t) = \nabla\cdot\bigl(K(\theta)\ \nabla\psi\bigr)$ | membre de droite réellement intégré — pas de source, conservation exacte | assemblé par `PhysicalModel::compute_physics()` |
-
-**Outillage recommandé.** Un schéma en volumes finis, décrit sur la page des [intégrateurs spatiaux](Spatial-integrators), est le choix naturel — le flux de Darcy est conservatif par construction, et le front d'humidification, parfois raide, a rarement besoin de la puissance de capture de choc d'un schéma WENO. La forte non-linéarité de $K(\theta)$ est la vraie difficulté : c'est un problème raide d'école, et [Euler implicite ou la formule de différentiation rétrograde d'ordre 2](Implicit-solvers) — choisi pour la stabilité, pas la précision, en suivant le raisonnement général ci-dessus — est la pratique standard pour l'équation de Richards. Un schéma explicite exigerait un pas de temps d'une petitesse impraticable partout où $K(\theta)$ est grand.
-
----
-
-## Écoulement à surface libre — Saint-Venant
-
-**Phénomène.** Les équations de Saint-Venant (1871) décrivent l'écoulement d'une lame d'eau peu profonde : crues, tsunamis, lahars, vidange de lacs. Elles résultent de l'intégration verticale des équations de Navier–Stokes sous hypothèse hydrostatique. Le système couple la conservation de la masse (continuité) et la conservation de la quantité de mouvement.
-
-**Équations originelles** (profondeur $h$, vitesse profil-moyenne $\mathbf{v}$) :
-
-$$\frac{\partial h}{\partial t} + \nabla \cdot (h\mathbf{v}) = 0$$
-
-$$\frac{\partial (h\mathbf{v})}{\partial t} + \nabla \cdot \!\left(h\mathbf{v} \otimes \mathbf{v} + \frac{g h^2}{2}\ \mathbf{I}\right) = -gh\ \nabla z_b + \frac{1}{\rho}\ \boldsymbol{\tau}_b$$
-
-**Transformation.** L'état est le vecteur conservatif $\mathbf{U} = (h,\  h v_x,\  h v_y)^\top$ :
-
-$$\frac{\partial \mathbf{U}}{\partial t} + \nabla \cdot \underbrace{\mathcal{F}(\mathbf{U})}_{F} = \underbrace{\mathbf{S}(h, \mathbf{v})}_{S}$$
-
-avec $\mathcal{F}$ le tenseur de flux hyperbolique (flux de masse + pression hydrostatique + advection de quantité de mouvement) et $S$ le terme source topographique et de frottement basal.
-
-En isolant $\partial\mathbf{U}/\partial t$, on obtient la forme réellement transmise à un solveur :
-
-$$\frac{\partial \mathbf{U}}{\partial t} = f(\mathbf{U},\mathbf{x},t), \qquad f(\mathbf{U},\mathbf{x},t) = S - \nabla\cdot F$$
-
-**Ce qu'est réellement le tenseur de flux $\mathcal{F}(\mathbf{U})$.** L'état $\mathbf{U}$ a 3 composantes (masse, quantité de mouvement en $x$, en $y$) sur un domaine 2D ($x,y$) — son flux n'est donc pas un simple vecteur mais un tableau $3\times2$ $F_{i,j}$ : $i$ indexe la grandeur conservée (la ligne), $j$ indexe la direction spatiale (la colonne) :
-
-| $i$ — grandeur conservée | $j=x$ | $j=y$ |
-|---|---|---|
-| $i=1$ — masse | $F_{1,x} = hv_x$ | $F_{1,y} = hv_y$ |
-| $i=2$ — quantité de mouvement en $x$ | $F_{2,x} = hv_x^2+\tfrac12 gh^2$ | $F_{2,y} = hv_xv_y$ |
-| $i=3$ — quantité de mouvement en $y$ | $F_{3,x} = hv_xv_y$ | $F_{3,y} = hv_y^2+\tfrac12 gh^2$ |
-
-Les lignes 2 et 3 portent chacune un terme advectif (type $hv_xv_y$) et le terme de pression hydrostatique ($\tfrac12 gh^2$, issu du terme $\tfrac{gh^2}{2}\mathbf{I}$ de l'équation originelle). $\nabla\cdot\mathcal{F}(\mathbf{U})$ ne contracte que l'indice spatial $j$ (les colonnes) — la ligne $i$ devient $\partial_x F_{i,x} + \partial_y F_{i,y}$ — redonnant un simple vecteur à 3 composantes, une équation de bilan par grandeur conservée, correspondant exactement aux 3 composantes de $\partial\mathbf{U}/\partial t$ elles-mêmes. Même règle "la divergence réduit le rang d'un cran" que pour tout autre domaine de cette page ; la seule différence est que l'état lui-même est déjà vectoriel, donc le flux porte un indice spatial *en plus* des composantes propres de l'état, et la divergence retire exactement cet indice-là.
-
-$F=\mathcal{F}(\mathbf{U})$ est ce que la masse et la quantité de mouvement transportent dans l'espace de cette façon — advection, pression — ne créant ni ne détruisant rien par elles-mêmes. $S$ est ce qui change localement, indépendamment du transport : la gravité agissant sur le fond en pente, et le frottement au fond du chenal. En substituant les deux :
-
-$$f(\mathbf{U},\mathbf{x},t) = -gh\ \nabla z_b + \frac{1}{\rho}\ \boldsymbol{\tau}_b - \nabla\cdot\mathcal{F}(\mathbf{U})$$
-
-**Forme canonique :**
-
-| Terme | Rôle | Abstraction oxiflow |
-|---|---|---|
-| $\mathbf{U}(\mathbf{x},t) = (h, hv_x, hv_y)^\top$ | vecteur conservatif | `ContextValue::VectorField` ($n_\text{nœuds} \times 3$) |
-| $z_b$ | topographie du fond | `ContextVariable::External { name: "z_b" }` → `ContextValue::ScalarField` |
-| $\boldsymbol{\tau}_b$ | frottement basal | `ContextVariable::External { name: "tau_b" }` → `ContextValue::VectorField` |
-| $f(\mathbf{U},\mathbf{x},t) = -gh\ \nabla z_b + \frac{1}{\rho}\boldsymbol{\tau}_b - \nabla\cdot\mathcal{F}(\mathbf{U})$ | membre de droite réellement intégré | `PhysicalModel::compute_physics()` — schéma FV avec limiteur |
-
-Ce cas illustre la pleine puissance du framework : un système hyperbolique non linéaire couplé entre dans la forme canonique sans modification de l'infrastructure numérique.
-
-Critère de sortie au jalon [v0.3.0](https://github.com/biface/oxiflow/milestone/14) : proto lahar–lac sur grilles structurées couplées.
-
-**Outillage recommandé.** Ce système est hyperbolique et forme des chocs par nature (ressauts hydrauliques, fronts de rupture de barrage), donc il faut un schéma en volumes finis avec limiteur, ou un schéma WENO, tous deux décrits sur la page des [intégrateurs spatiaux](Spatial-integrators) — jamais un schéma en volumes finis centré brut, qui oscillerait au niveau du front. Côté temporel, ceci s'associe naturellement à un [intégrateur explicite](Explicit-solvers) comme la méthode de Runge-Kutta d'ordre 4 ou la méthode de Dormand-Prince : la condition de stabilité advective (la condition de Courant-Friedrichs-Lewy, définie plus bas) plafonne déjà le pas de temps à une valeur raisonnable pour des raisons de précision, donc il ne reste généralement aucune raideur justifiant le coût d'une résolution implicite — à moins que le frottement basal ne devienne localement très fort, auquel cas traiter ce terme source implicitement (une variante point-implicite, non couverte par les intégrateurs de ce wiki en l'état) mérite d'être envisagé.
-
----
-
-## Transport électrochimique — Nernst-Planck
-
-**Phénomène.** Dans un électrolyte, les ions migrent sous deux forces simultanées : le gradient de concentration (diffusion de Fick) et le gradient de potentiel électrique (migration sous champ). L'équation de Nernst–Planck (1888–1890) est la loi de transport fondamentale des cellules électrochimiques, des membranes biologiques et des supercondensateurs.
-
-**Équation originelle** (espèce ionique $i$ de charge $z_i$) :
-
-$$\frac{\partial c_i}{\partial t} = \nabla \cdot \!\left(D_i\ \nabla c_i + \frac{z_i D_i}{RT}\ c_i\ \nabla\varphi\right) + R_i(\mathbf{c})$$
-
-**Transformation.** On regroupe diffusion et migration en un flux unique et on transfère au membre gauche :
-
-$$\frac{\partial c_i}{\partial t} + \nabla \cdot \underbrace{\!\left(-D_i\ \nabla c_i - \frac{z_i D_i}{RT}\ c_i\ \nabla\varphi\right)}_{F_i} = \underbrace{R_i(\mathbf{c})}_{S_i}$$
-
-En isolant $\partial c_i/\partial t$, on obtient la forme réellement transmise à un solveur :
-
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S_i - \nabla\cdot F_i$$
-
-$F_i$ est ce qui déplace l'ion $i$ dans l'espace sous deux forces combinées — diffusion de Fick et migration sous champ — sans le créer ni le détruire. $S_i = R_i(\mathbf{c})$ est ce que les réactions électrochimiques locales produisent ou consomment, indépendamment du transport. En substituant :
-
-$$f(u,\mathbf{x},t) = R_i(\mathbf{c}) + \nabla\cdot\left(D_i\ \nabla c_i + \frac{z_i D_i}{RT}\ c_i\ \nabla\varphi\right)$$
-
-**Forme canonique :**
-
-| Terme | Rôle | Abstraction oxiflow |
-|---|---|---|
-| $u(\mathbf{x},t) = c_i(\mathbf{x}, t)$ | concentration de l'espèce $i$ | `ContextValue::ScalarField` (par espèce) |
-| $D_i$ | coefficient de diffusion ionique | `ContextVariable::External { name: "D_i" }` → `ContextValue::Scalar` |
-| $\varphi$ | potentiel électrique | `ContextValue::ScalarField` — domaine couplé [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
-| $f(u,\mathbf{x},t) = R_i(\mathbf{c}) + \nabla\cdot\left(D_i\nabla c_i + \frac{z_iD_i}{RT}c_i\nabla\varphi\right)$ | membre de droite réellement intégré — non linéaire via $R_i$ | assemblé par `PhysicalModel::compute_physics()` |
-
-Le potentiel $\varphi$ est lui-même solution d'une équation de Poisson couplée — cas typique de couplage fort inter-domaines [v0.3.0](https://github.com/biface/oxiflow/milestone/14).
-
-**Outillage recommandé.** La migration sous champ électrique fort produit des couches limites raides près des électrodes — un schéma WENO ou le mélange adaptatif, décrits sur la page des [intégrateurs spatiaux](Spatial-integrators), les résout sans osciller, ce qu'un simple schéma en différences finies ou en volumes finis ne parvient généralement pas à faire. Le couplage à l'équation de Poisson pour le potentiel $\varphi$, ajouté à la cinétique de réaction d'électrode intégrée dans $R_i$, est habituellement assez raide pour que [Euler implicite ou la formule de différentiation rétrograde d'ordre 2](Implicit-solvers) soit le choix par défaut le plus sûr face à un schéma explicite — en particulier une fois le maillage raffiné près de la couche limite, ce qui rend la condition de stabilité diffusive punitive pour un intégrateur explicite.
-
----
-
-## Diffusion magnétique résistive
-
-**Phénomène.** Dans un milieu conducteur (plasma, métal en fusion, noyau terrestre), un champ magnétique variable induit des courants (loi de Faraday) qui à leur tour génèrent un champ magnétique (loi d'Ampère). La résistivité du milieu dissipe ces courants : le champ diffuse et s'atténue. C'est la magnétohydrodynamique basse fréquence, pertinente pour la conception de tokamaks, le chauffage par induction et la géodynamo.
-
-**Équation originelle** (régime diffusif, $\mathbf{B}$ champ magnétique, $\mu$ perméabilité, $\sigma$ conductivité) :
-
-$$\frac{\partial \mathbf{B}}{\partial t} = \frac{1}{\mu\sigma}\ \nabla^2 \mathbf{B}$$
-
-**Transformation.** En réécrivant $\nabla^2\mathbf{B} = \nabla(\nabla\cdot\mathbf{B}) - \nabla\times(\nabla\times\mathbf{B})$ et en utilisant $\nabla\cdot\mathbf{B}=0$ :
-
-$$\nabla^2\mathbf{B} = -\nabla\times(\nabla\times\mathbf{B}) = \nabla\cdot(\nabla\mathbf{B})$$
-
-ce qui donne :
-
-$$\frac{\partial \mathbf{B}}{\partial t} + \nabla \cdot \underbrace{\!\left(-\frac{1}{\mu\sigma}\ \nabla\mathbf{B}\right)}_{F} = \underbrace{0}_{S}$$
-
-En isolant $\partial\mathbf{B}/\partial t$, on obtient la forme réellement transmise à un solveur :
-
-$$\frac{\partial u}{\partial t} = f(u,\mathbf{x},t), \qquad f(u,\mathbf{x},t) = S - \nabla\cdot F$$
-
-$F$ est le flux diffusif résistif — le champ se propageant et s'atténuant dans le milieu conducteur, rien de plus. $S=0$ : dans ce régime libre (sans source), rien ne génère ni ne détruit de champ par lui-même. Avec $\eta = 1/\mu\sigma$ (diffusivité magnétique) constante, substituer effondre la divergence de flux en un laplacien :
-
-$$f(u,\mathbf{x},t) = \eta\ \nabla^2\mathbf{B}$$
-
-**Forme canonique :**
-
-| Terme | Rôle | Abstraction oxiflow |
-|---|---|---|
-| $u(\mathbf{x},t) = \mathbf{B}(\mathbf{x}, t)$ | champ magnétique | `ContextValue::VectorField` (3D) |
-| $\eta = 1/\mu\sigma$ | diffusivité magnétique | `ContextVariable::External { name: "eta" }` → `ContextValue::Scalar` |
-| $f(u,\mathbf{x},t) = \eta\ \nabla^2\mathbf{B}$ | membre de droite réellement intégré — pas de source, régime libre | assemblé par `PhysicalModel::compute_physics()` |
-
-La méthode des éléments finis sur maillage non structuré est requise pour les géométries réalistes — jalon v0.11.0 (J11, [DA-049](https://github.com/biface/oxiflow/issues/150)/[DD-050](https://github.com/biface/oxiflow/issues/151)).
-
-**Outillage recommandé.** Même caractère que le transfert thermique — diffusion pure, régulière en dehors de toute nappe de courant — donc un simple schéma en différences finies ou en volumes finis, décrits sur la page des [intégrateurs spatiaux](Spatial-integrators), suffit dans le régime libre couvert par cette section. La limite de stabilité diffusive rend à nouveau [Euler implicite ou Crank-Nicolson](Implicit-solvers) le choix pratique face à un intégrateur explicite, puisque le terme diffusif imposerait sinon un pas de temps d'une petitesse punitive.
-
----
-
-## Dynamique structurale — systèmes du second ordre
-
-**Phénomène.** Les structures mécaniques (poutres, plaques, coques) soumises à des charges dynamiques obéissent à la deuxième loi de Newton généralisée. L'équation résultante est du second ordre en temps. En introduisant la vitesse comme variable auxiliaire, on la ramène à un système du premier ordre compatible avec la forme canonique — sans perte de généralité et sans modifier l'intégrateur.
-
-**Équation originelle** (vibrations amorties avec raideur $K$, amortissement $C$, force $F$) :
-
-$$\frac{\partial^2 u}{\partial t^2} + C\frac{\partial u}{\partial t} + Ku = F(\mathbf{x}, t)$$
-
-**Transformation.** On introduit $w = \partial u/\partial t$ et on écrit le système du premier ordre :
-
-$$\frac{\partial u}{\partial t} + \nabla \cdot \underbrace{0}_{F_u} = \underbrace{w}_{S_u}$$
-
-$$\frac{\partial w}{\partial t} + \nabla \cdot \underbrace{(-\alpha\ \nabla u)}_{F_w} = \underbrace{F/\rho - Cw}_{S_w}$$
-
-où $K$ est l'opérateur de raideur spatiale (pour l'élasticité linéaire : $K = -\nabla\cdot(\mathbb{C}:\nabla)$, tenseur des rigidités $\mathbb{C}$).
-
-En empilant $\mathbf{u} = (u, w)^\top$, on obtient la forme vectorielle réellement transmise à un solveur — c'est le cas $\delta \ne 0$ de la [forme canonique](#forme-canonique) ci-dessus ($\gamma=C$, $\delta=1$) :
-
-$$\frac{\partial \mathbf{u}}{\partial t} = f(\mathbf{u},\mathbf{x},t)$$
-
-La première ligne est définitionnelle (la variation de $u$ *est*, par construction, $w$ — ni flux ni source). Dans la seconde ligne, $F_w = -\alpha\ \nabla u$ est le flux élastique qui transporte la contrainte à travers la structure ; $S_w$ est ce qui change la vitesse localement, indépendamment de ce transport interne — la force externe $F/\rho$ et l'amortissement $-Cw$. En substituant les deux composantes :
-
-$$f(\mathbf{u},\mathbf{x},t) = \Bigl(\ w,\ \ \dfrac{F}{\rho} - Cw + \nabla\cdot(\alpha\ \nabla u)\ \Bigr)^\top$$
-
-**Forme canonique :**
-
-| Terme | Rôle | Abstraction oxiflow |
-|---|---|---|
-| $\mathbf{u}(\mathbf{x},t) = (u, w)^\top$ | déplacement + vitesse | `ContextValue::VectorField` ($n_\text{nœuds} \times 2$) |
-| $\alpha$ | module de raideur effectif | `ContextVariable::External { name: "alpha" }` → `ContextValue::Scalar` |
-| $C$ | coefficient d'amortissement | `ContextVariable::External { name: "C" }` → `ContextValue::Scalar` |
-| $f(\mathbf{u},\mathbf{x},t) = \bigl(w,\ \ \frac{F}{\rho}-Cw+\nabla\cdot(\alpha\nabla u)\bigr)^\top$ | membre de droite réellement intégré | assemblé par `PhysicalModel::compute_physics()` |
-
-Intégrateurs Newmark $\beta$ et HHT $\alpha$ prévus au jalon [v0.4.0](https://github.com/biface/oxiflow/milestone/15), qui conservent les propriétés de stabilité des schémas implicites nécessaires à la dynamique structurale.
-
-**Outillage recommandé.** Ce domaine inverse le défaut habituel piloté par la stabilité. Les ondes élastiques oscillent réellement, et cette oscillation *est* la physique — la forte propriété d'amortissement de l'[Euler implicite](Implicit-solvers) (appelée L-stabilité, un atout partout ailleurs sur cette page) supprime activement les modes de vibration que la simulation est censée capturer. En attendant l'arrivée des intégrateurs Newmark ou HHT (ciblés pour v0.10.0, DD-030/[DD-030](https://github.com/biface/oxiflow/issues/81)), un [intégrateur explicite](Explicit-solvers) — la méthode de Runge-Kutta d'ordre 4, ou la méthode de Dormand-Prince pour son pas adaptatif — est le choix le plus honnête pour suivre correctement amplitude et phase, au prix habituel, pour un intégrateur explicite, d'un pas de temps limité par la condition de stabilité. Spatialement, un simple schéma en différences finies ou en volumes finis, décrits sur la page des [intégrateurs spatiaux](Spatial-integrators), suffit pour des champs élastiques réguliers ; seule une véritable discontinuité de contrainte appellerait quelque chose de plus pointu.
-
----
-
-## Stabilité numérique — la condition de Courant-Friedrichs-Lewy
-
-Pour les intégrateurs explicites (Euler, Runge-Kutta d'ordre 4), la stabilité exige que l'information physique ne parcoure pas plus d'une maille par pas de temps :
-
-$$\text{Nombre de Courant} = \frac{v\ \Delta t}{\Delta x} \leq 1$$
-
-`Mesh::characteristic_length()` fournit $\Delta x$ sans exposer la structure interne du maillage [v0.1.0](https://github.com/biface/oxiflow/milestone/12). `TimeConfiguration::save_every` limite la taille de `SimulationResult` sur les longues simulations.
+## Pour aller plus loin
+
+- [Intégration et solveurs numériques](Numerical-integrators#French) — la méthode des lignes
+- [Intégrateurs spatiaux](Spatial-integrators#French) — comment $\nabla \cdot F$ est discrétisé
+- [Intégration temporelle](Temporal-integration#French) — stabilité, raideur et choix de l'intégrateur
+- [Conditions aux limites](Boundary-conditions#French) — fermer chaque problème à ses bords
