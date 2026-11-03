@@ -20,6 +20,7 @@
 - [Heat transfer in a bar](Example-heat-transfer-1d#English)
 - [Gray–Scott reaction–diffusion](Example-gray-scott-1d#English)
 - [Burgers boundary layer](Example-burgers-boundary-layer#English)
+- [Terzaghi consolidation](Example-consolidation-1d#English)
 
 **Performance**
 - [Dispatch abaques](Dispatch-abaques#English)
@@ -48,6 +49,7 @@
 - [Transfert thermique dans une barre](Example-heat-transfer-1d#French)
 - [Réaction–diffusion de Gray–Scott](Example-gray-scott-1d#French)
 - [Couche limite de Burgers](Example-burgers-boundary-layer#French)
+- [Consolidation de Terzaghi](Example-consolidation-1d#French)
 
 **Performance**
 - [Abaques de dispatch](Dispatch-abaques#French)

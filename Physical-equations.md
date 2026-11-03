@@ -218,7 +218,7 @@ It comes from two laws: Darcy's law, which says that water flows down the pressu
 
 **With oxiflow.** The model is one context value, the Laplacian of the pressure, scaled by $`c_v`$. The drained faces are held at zero by `Dirichlet` conditions. BDF2 advances it with steps of a little over a week, checked against Terzaghi's series solution, both the pressure profiles and the average degree of consolidation.
 
-Example: `consolidation_1d`.
+Example: [Terzaghi consolidation](Example-consolidation-1d#English), `consolidation_1d`.
 
 **Without an example: unsaturated soils (Richards' equation).** Above the water table, pores hold both water and air, and the ease of flow depends strongly on how wet the soil is. Richards' equation, $`\partial \theta / \partial t = \partial / \partial z \left(K(h) \cdot (\partial h / \partial z + 1)\right)`$, with $\theta$ the water content, $h$ the suction head and $K(h)$ the conductivity, has the same conservation form, with a diffusivity that depends on the solution itself. It could be modelled by a `PhysicalModel` that computes $K$ from the state at each evaluation and reads the gradient of $h$ from a calculator; the strong nonlinearity calls for an implicit integrator with Newton's method. No reference example covers it, and no milestone carries one.
 
@@ -598,7 +598,7 @@ Elle découle de deux lois : la loi de Darcy, selon laquelle l'eau s'écoule dan
 
 **Avec oxiflow.** Le modèle est une seule valeur de contexte, le laplacien de la pression, multiplié par $`c_v`$. Les faces drainées sont tenues à zéro par des conditions `Dirichlet`. BDF2 le fait avancer à pas d'un peu plus d'une semaine, comparé à la solution en série de Terzaghi, pour les profils de pression comme pour le degré moyen de consolidation.
 
-Exemple : `consolidation_1d`.
+Exemple : [consolidation de Terzaghi](Example-consolidation-1d#French), `consolidation_1d`.
 
 **Sans exemple : les sols non saturés (équation de Richards).** Au-dessus de la nappe, les pores contiennent de l'eau et de l'air, et la facilité d'écoulement dépend fortement de l'humidité du sol. L'équation de Richards, $`\partial \theta / \partial t = \partial / \partial z \left(K(h) \cdot (\partial h / \partial z + 1)\right)`$, avec $\theta$ la teneur en eau, $h$ la charge de succion et $K(h)$ la conductivité, a la même forme conservative, avec une diffusivité qui dépend de la solution elle-même. On pourrait la modéliser par un `PhysicalModel` qui calcule $K$ à partir de l'état à chaque évaluation et lit le gradient de $h$ dans un calculateur ; la forte non-linéarité demande un intégrateur implicite avec la méthode de Newton. Aucun exemple de référence ne la couvre, et aucun jalon n'en porte un.
 
