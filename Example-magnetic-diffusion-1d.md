@@ -42,9 +42,21 @@ It is the same diffusion equation as for heat ([Physical domains](Physical-equat
 B(x, t) = B_0 \cdot \text{erfc}\left(\frac{x}{2 \cdot \sqrt{\eta \cdot t}}\right)
 ```
 
-$\text{erfc}$, the **complementary error function**, is a fixed function of one variable that equals 1 at 0 and falls smoothly to 0 as its argument grows (it is $1 - \text{erf}$, where $`\text{erf}(z) = (2 / \sqrt{\pi}) \cdot \int_0^z e^{-s^2} \, ds`$). The solution depends on $x$ and $t$ only through $x / \sqrt{\eta \cdot t}$: the profile keeps its shape and stretches with the square root of time, so the field needs four times longer to reach twice as deep.
+$\text{erfc}$, the **complementary error function**, is a fixed function of one variable that equals 1 at 0 and falls smoothly to 0 as its argument grows. It is defined from the **error function** $\text{erf}$, an integral of the bell curve $`e^{-s^2}`$:
 
-The plate is finite, with its far face held at zero. The method of images, which builds the plate's solution from mirrored copies of the half-space one, bounds the difference between the two by $`B_0 \cdot \text{erfc}(L / (2 \cdot \sqrt{\eta \cdot t}))`$: at the last time compared, $t$ = 1 ms, that is $`6.4 \cdot 10^{-9} \cdot B_0`$ in copper and $`3.9 \cdot 10^{-6} \cdot B_0`$ in aluminium, more than ten times below the tolerance. The half-space solution can therefore serve as the reference. The example computes $\text{erfc}$ with a classical Chebyshev approximation, accurate to $8.3 \cdot 10^{-8}$.
+```math
+\text{erf}(z) = \frac{2}{\sqrt{\pi}} \cdot \int_0^z e^{-s^2} \, ds, \qquad \text{erfc}(z) = 1 - \text{erf}(z)
+```
+
+$\text{erf}$ goes from 0 at $z = 0$ to 1 for large $z$; the factor $2 / \sqrt{\pi}$ makes that limit exactly 1. The solution depends on $x$ and $t$ only through the combination $x / \sqrt{\eta \cdot t}$: the profile keeps its shape and stretches with the square root of time, so the field needs four times longer to reach twice as deep.
+
+The plate is finite, with its far face held at zero. The method of images, which builds the plate's solution from mirrored copies of the half-space one, bounds the difference between the two over the whole plate:
+
+```math
+\left\lvert B_{\text{plate}} - B_{\text{half-space}} \right\rvert \le B_0 \cdot \text{erfc}\left(\frac{L}{2 \cdot \sqrt{\eta \cdot t}}\right)
+```
+
+At the last time compared, $t$ = 1 ms, that bound is $`6.4 \cdot 10^{-9} \cdot B_0`$ in copper and $`3.9 \cdot 10^{-6} \cdot B_0`$ in aluminium, more than ten times below the tolerance. The half-space solution can therefore serve as the reference. The example computes $\text{erfc}$ with a classical Chebyshev approximation, accurate to $8.3 \cdot 10^{-8}$.
 
 **The penetration depth.** The depth $`\delta_{1/2}`$ at which the field has reached half its surface value follows from $\text{erfc}(z) = 1/2$:
 
@@ -52,13 +64,25 @@ The plate is finite, with its far face held at zero. The method of images, which
 \delta_{1/2}(t) = 2 \cdot \text{erfc}^{-1}(1/2) \cdot \sqrt{\eta \cdot t} \approx 0.953873 \cdot \sqrt{\eta \cdot t}
 ```
 
-where $`\text{erfc}^{-1}`$ is the inverse function. Since $\eta$ is inversely proportional to $\sigma$, the depths in aluminium and in copper at the same time stand in the ratio $`\sqrt{\sigma_{Cu} / \sigma_{Al}} \approx 1.257`$: the field goes deeper in the poorer conductor.
+where $`\text{erfc}^{-1}`$ is the inverse function. Since $\eta$ is inversely proportional to $\sigma$, the depths in aluminium and in copper at the same time stand in the ratio
+
+```math
+\frac{\delta_{1/2, Al}}{\delta_{1/2, Cu}} = \sqrt{\frac{\eta_{Al}}{\eta_{Cu}}} = \sqrt{\frac{\sigma_{Cu}}{\sigma_{Al}}} \approx 1.257
+```
+
+the field going deeper in the poorer conductor.
 
 ## The numerical problem
 
 **Space.** 121 nodes over the 3 cm, $\Delta x$ = 0.25 mm. The model reads one context value, the centred three-point Laplacian of the field, of second order, and multiplies it by $\eta$. The surface and the far face are held by `Dirichlet` conditions ([Boundary conditions](Boundary-conditions#English)).
 
-**Time.** The initial data are discontinuous at the surface: 0 inside, $`B_0`$ on the face. BDF2 is L-stable and damps the stiffest modes that jump excites ([Temporal integration](Temporal-integration#English)). The step is $\Delta t = 10^{-5}$ s. An explicit step would have to stay below $`\Delta x^2 / (2 \cdot \eta) \approx 2.3 \cdot 10^{-6}`$ s in copper; here $`\eta \cdot \Delta t / \Delta x^2`$ is about 2.1 in copper and 3.4 in aluminium. At those values one Newton correction converges on this linear problem, and the solver keeps its default budget of one iteration, unlike the [heat-transfer example](Example-heat-transfer-1d#English), where that ratio reaches 690.
+**Time.** The initial data are discontinuous at the surface: 0 inside, $`B_0`$ on the face. BDF2 is L-stable and damps the stiffest modes that jump excites ([Temporal integration](Temporal-integration#English)). The step is $\Delta t = 10^{-5}$ s. An explicit step would have to stay below the diffusive limit, in copper
+
+```math
+\frac{\Delta x^2}{2 \cdot \eta} \approx 2.3 \cdot 10^{-6} \text{ s}
+```
+
+Here $`\eta \cdot \Delta t / \Delta x^2`$ is about 2.1 in copper and 3.4 in aluminium. At those values one Newton correction converges on this linear problem, and the solver keeps its default budget of one iteration, unlike the [heat-transfer example](Example-heat-transfer-1d#English), where that ratio reaches 690.
 
 **Measuring the depth.** On the computed field, $`\delta_{1/2}`$ is located by linear interpolation between the two nodes that bracket $`B_0 / 2`$. The example checks the ratio $`\delta_{1/2} / \sqrt{\eta \cdot t}`$, which should take the same value at every time and in both metals.
 
@@ -155,9 +179,21 @@ C'est la même équation de diffusion que pour la chaleur ([Domaines physiques](
 B(x, t) = B_0 \cdot \text{erfc}\left(\frac{x}{2 \cdot \sqrt{\eta \cdot t}}\right)
 ```
 
-$\text{erfc}$, la **fonction d'erreur complémentaire**, est une fonction fixe d'une variable, qui vaut 1 en 0 et décroît régulièrement vers 0 quand son argument grandit (c'est $1 - \text{erf}$, où $`\text{erf}(z) = (2 / \sqrt{\pi}) \cdot \int_0^z e^{-s^2} \, ds`$). La solution ne dépend de $x$ et de $t$ qu'à travers $x / \sqrt{\eta \cdot t}$ : le profil garde sa forme et s'étire comme la racine carrée du temps ; le champ met donc quatre fois plus de temps pour aller deux fois plus profond.
+$\text{erfc}$, la **fonction d'erreur complémentaire**, est une fonction fixe d'une variable, qui vaut 1 en 0 et décroît régulièrement vers 0 quand son argument grandit. Elle se définit à partir de la **fonction d'erreur** $\text{erf}$, une intégrale de la courbe en cloche $`e^{-s^2}`$ :
 
-La plaque est finie, sa face opposée tenue à zéro. La méthode des images, qui construit la solution de la plaque à partir de copies réfléchies de celle du demi-espace, borne l'écart entre les deux par $`B_0 \cdot \text{erfc}(L / (2 \cdot \sqrt{\eta \cdot t}))`$ : au dernier instant comparé, $t$ = 1 ms, cela vaut $`6{,}4 \cdot 10^{-9} \cdot B_0`$ dans le cuivre et $`3{,}9 \cdot 10^{-6} \cdot B_0`$ dans l'aluminium, plus de dix fois sous la tolérance. La solution du demi-espace peut donc servir de référence. L'exemple calcule $\text{erfc}$ par une approximation de Tchebychev classique, précise à $8{,}3 \cdot 10^{-8}$.
+```math
+\text{erf}(z) = \frac{2}{\sqrt{\pi}} \cdot \int_0^z e^{-s^2} \, ds, \qquad \text{erfc}(z) = 1 - \text{erf}(z)
+```
+
+$\text{erf}$ va de 0 en $z = 0$ à 1 pour $z$ grand ; le facteur $2 / \sqrt{\pi}$ rend cette limite exactement égale à 1. La solution ne dépend de $x$ et de $t$ qu'à travers la combinaison $x / \sqrt{\eta \cdot t}$ : le profil garde sa forme et s'étire comme la racine carrée du temps ; le champ met donc quatre fois plus de temps pour aller deux fois plus profond.
+
+La plaque est finie, sa face opposée tenue à zéro. La méthode des images, qui construit la solution de la plaque à partir de copies réfléchies de celle du demi-espace, borne l'écart entre les deux sur toute la plaque :
+
+```math
+\left\lvert B_{\text{plaque}} - B_{\text{demi-espace}} \right\rvert \le B_0 \cdot \text{erfc}\left(\frac{L}{2 \cdot \sqrt{\eta \cdot t}}\right)
+```
+
+Au dernier instant comparé, $t$ = 1 ms, cette borne vaut $`6{,}4 \cdot 10^{-9} \cdot B_0`$ dans le cuivre et $`3{,}9 \cdot 10^{-6} \cdot B_0`$ dans l'aluminium, plus de dix fois sous la tolérance. La solution du demi-espace peut donc servir de référence. L'exemple calcule $\text{erfc}$ par une approximation de Tchebychev classique, précise à $8{,}3 \cdot 10^{-8}$.
 
 **La profondeur de pénétration.** La profondeur $`\delta_{1/2}`$ où le champ atteint la moitié de sa valeur de surface découle de $\text{erfc}(z) = 1/2$ :
 
@@ -165,13 +201,25 @@ La plaque est finie, sa face opposée tenue à zéro. La méthode des images, qu
 \delta_{1/2}(t) = 2 \cdot \text{erfc}^{-1}(1/2) \cdot \sqrt{\eta \cdot t} \approx 0{,}953873 \cdot \sqrt{\eta \cdot t}
 ```
 
-où $`\text{erfc}^{-1}`$ est la fonction réciproque. Comme $\eta$ est inversement proportionnelle à $\sigma$, les profondeurs dans l'aluminium et dans le cuivre au même instant sont dans le rapport $`\sqrt{\sigma_{Cu} / \sigma_{Al}} \approx 1{,}257`$ : le champ va plus profond dans le moins bon conducteur.
+où $`\text{erfc}^{-1}`$ est la fonction réciproque. Comme $\eta$ est inversement proportionnelle à $\sigma$, les profondeurs dans l'aluminium et dans le cuivre au même instant sont dans le rapport
+
+```math
+\frac{\delta_{1/2, Al}}{\delta_{1/2, Cu}} = \sqrt{\frac{\eta_{Al}}{\eta_{Cu}}} = \sqrt{\frac{\sigma_{Cu}}{\sigma_{Al}}} \approx 1{,}257
+```
+
+le champ allant plus profond dans le moins bon conducteur.
 
 ## Le problème numérique
 
 **L'espace.** 121 nœuds sur les 3 cm, $\Delta x$ = 0,25 mm. Le modèle lit une seule valeur de contexte, le laplacien centré à trois points du champ, d'ordre 2, et la multiplie par $\eta$. La surface et la face opposée sont tenues par des conditions `Dirichlet` ([Conditions aux limites](Boundary-conditions#French)).
 
-**Le temps.** Les données initiales sont discontinues à la surface : 0 à l'intérieur, $`B_0`$ sur la face. BDF2 est L-stable et amortit les modes les plus raides qu'excite ce saut ([Intégration temporelle](Temporal-integration#French)). Le pas vaut $\Delta t = 10^{-5}$ s. Un pas explicite devrait rester sous $`\Delta x^2 / (2 \cdot \eta) \approx 2{,}3 \cdot 10^{-6}`$ s dans le cuivre ; ici, $`\eta \cdot \Delta t / \Delta x^2`$ vaut environ 2,1 dans le cuivre et 3,4 dans l'aluminium. À ces valeurs, une seule correction de Newton converge sur ce problème linéaire, et le solveur garde son budget par défaut d'une itération, contrairement à l'[exemple de transfert thermique](Example-heat-transfer-1d#French), où ce rapport atteint 690.
+**Le temps.** Les données initiales sont discontinues à la surface : 0 à l'intérieur, $`B_0`$ sur la face. BDF2 est L-stable et amortit les modes les plus raides qu'excite ce saut ([Intégration temporelle](Temporal-integration#French)). Le pas vaut $\Delta t = 10^{-5}$ s. Un pas explicite devrait rester sous la limite diffusive, dans le cuivre
+
+```math
+\frac{\Delta x^2}{2 \cdot \eta} \approx 2{,}3 \cdot 10^{-6} \text{ s}
+```
+
+Ici, $`\eta \cdot \Delta t / \Delta x^2`$ vaut environ 2,1 dans le cuivre et 3,4 dans l'aluminium. À ces valeurs, une seule correction de Newton converge sur ce problème linéaire, et le solveur garde son budget par défaut d'une itération, contrairement à l'[exemple de transfert thermique](Example-heat-transfer-1d#French), où ce rapport atteint 690.
 
 **Mesurer la profondeur.** Sur le champ calculé, $`\delta_{1/2}`$ est localisée par interpolation linéaire entre les deux nœuds qui encadrent $`B_0 / 2`$. L'exemple vérifie le rapport $`\delta_{1/2} / \sqrt{\eta \cdot t}`$, qui doit prendre la même valeur à chaque instant et dans les deux métaux.
 

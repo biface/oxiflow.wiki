@@ -16,6 +16,7 @@
 - [Boundary conditions](Boundary-conditions#English)
 
 **Reference examples**
+- [Overview](Reference-examples#English)
 - [Competitive frontal analysis](Example-competitive-frontal-analysis#English)
 - [Heat transfer in a bar](Example-heat-transfer-1d#English)
 - [Gray–Scott reaction–diffusion](Example-gray-scott-1d#English)
@@ -47,6 +48,7 @@
 - [Conditions aux limites](Boundary-conditions#French)
 
 **Exemples de référence**
+- [Vue d'ensemble](Reference-examples#French)
 - [Analyse frontale compétitive](Example-competitive-frontal-analysis#French)
 - [Transfert thermique dans une barre](Example-heat-transfer-1d#French)
 - [Réaction–diffusion de Gray–Scott](Example-gray-scott-1d#French)

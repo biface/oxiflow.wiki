@@ -20,20 +20,29 @@ Every number on this page, the parameters of the model as well as the results, c
 
 ![A lahar down a channel into a lake, and the bore in the lake at t = 600 s](example-lahar-lake-wave.svg)
 
-**A layer averaged over its depth.** A lahar is much thinner than it is long: a few metres deep over kilometres. Its velocity and its composition can therefore be averaged over the depth, and the flow described along the channel axis $x$ by a few fields: the depth $h$, the depth-averaged velocity $u$, and the **solids fraction** $\psi$, the share of the volume occupied by grains. This is the same reduction as the shallow-water equations ([Physical domains](Physical-equations#free-surface-flow-shallow-water)). The mixture has a **bulk density** $`\bar{\rho} = \rho_f \cdot (1 - \psi) + \rho_s \cdot \psi`$, between that of water, $`\rho_f`$ = 1000 kg/m³, and that of the grains, $`\rho_s`$ = 2650 kg/m³ (quartz).
-
-**The model.** The example uses the one-dimensional reduction of the model of Woodhouse, Hogg and Phillips ([DQ-032](https://github.com/biface/oxiflow/issues/85)). It conserves four quantities per unit width: the mass $`m = \bar{\rho} \cdot h`$, the momentum $`p = \bar{\rho} \cdot h \cdot u`$, the solids volume $s = h \cdot \psi$, and the bed elevation $b$, which changes when grains settle or are eroded:
+**A layer averaged over its depth.** A lahar is much thinner than it is long: a few metres deep over kilometres. Its velocity and its composition can therefore be averaged over the depth, and the flow described along the channel axis $x$ by a few fields: the depth $h$, the depth-averaged velocity $u$, and the **solids fraction** $\psi$, the share of the volume occupied by grains. This is the same reduction as the shallow-water equations ([Physical domains](Physical-equations#free-surface-flow-shallow-water)). The mixture has a **bulk density**, between that of water, $`\rho_f`$ = 1000 kg/m³, and that of the grains, $`\rho_s`$ = 2650 kg/m³ (quartz), weighted by the share of each:
 
 ```math
-\frac{\partial m}{\partial t} + \frac{\partial (m \cdot u)}{\partial x} = -\rho_b \cdot \frac{\partial b}{\partial t} + Q
+\bar{\rho} = \rho_f \cdot (1 - \psi) + \rho_s \cdot \psi
 ```
 
-```math
-\frac{\partial p}{\partial t} + \frac{\partial}{\partial x}\left(p \cdot u + \frac{1}{2} \cdot \bar{\rho} \cdot g \cdot h^2\right) = -\bar{\rho} \cdot g \cdot h \cdot \frac{\partial b}{\partial x} - \tau
-```
+**The model.** The example uses the one-dimensional reduction of the model of Woodhouse, Hogg and Phillips ([DQ-032](https://github.com/biface/oxiflow/issues/85)). It conserves four quantities per unit width: the mass, the momentum, the solids volume, and the bed elevation $b$, which changes when grains settle or are eroded:
 
 ```math
-\frac{\partial s}{\partial t} + \frac{\partial (s \cdot u)}{\partial x} = -(D - E) + \psi_{src} \cdot Q, \qquad \frac{\partial b}{\partial t} = \frac{D - E}{\psi_b}
+m = \bar{\rho} \cdot h, \qquad p = \bar{\rho} \cdot h \cdot u, \qquad s = h \cdot \psi, \qquad b
+```
+
+They obey four equations, one per conserved quantity:
+
+```math
+\left\{
+\begin{aligned}
+\frac{\partial m}{\partial t} + \frac{\partial (m \cdot u)}{\partial x} &= -\rho_b \cdot \frac{\partial b}{\partial t} + Q \\
+\frac{\partial p}{\partial t} + \frac{\partial}{\partial x}\left(p \cdot u + \frac{1}{2} \cdot \bar{\rho} \cdot g \cdot h^2\right) &= -\bar{\rho} \cdot g \cdot h \cdot \frac{\partial b}{\partial x} - \tau \\
+\frac{\partial s}{\partial t} + \frac{\partial (s \cdot u)}{\partial x} &= -(D - E) + \psi_{src} \cdot Q \\
+\frac{\partial b}{\partial t} &= \frac{D - E}{\psi_b}
+\end{aligned}
+\right.
 ```
 
 - each flux is a quantity carried at the velocity $u$; the momentum flux adds the push of the hydrostatic pressure, $`\bar{\rho} \cdot g \cdot h^2 / 2`$, with $g$ = 9.81 m/s²;
@@ -41,7 +50,13 @@ Every number on this page, the parameters of the model as well as the results, c
 - $D$ and $E$ are the rates of deposition and erosion of grains; a deposited layer packs at $`\psi_b`$ = 0.6, with density $`\rho_b`$;
 - $`-\bar{\rho} \cdot g \cdot h \cdot \partial b / \partial x`$ is the drive of the bed slope, and $\tau$ the drag of the bed on the flow. The full momentum equation carries one more term, the momentum exchanged with the bed as material deposits or erodes; it is written out in `examples/lahar_multifield.rs`.
 
-**The choices of the example.** The grains are coarse silt, 0.05 mm in diameter; they settle everywhere, but slowly enough that about three quarters of them reach the lake. The channel bed does not erode ($E = 0$): the erosion efficiency of the original benchmark would strip some 3 m of bed per second at 10 m/s, far beyond what a lahar erodes. The drag is the **Chézy** law of a dilute turbulent flow, $`\tau = C_d \cdot \bar{\rho} \cdot u \cdot \lvert u \rvert`$ with $`C_d`$ = 0.01 (a Manning coefficient of about 0.04 for a depth of 2 m), opposed to the motion; the granular friction of dense flows, also part of the model, is switched off.
+**The choices of the example.** The grains are coarse silt, 0.05 mm in diameter; they settle everywhere, but slowly enough that about three quarters of them reach the lake. The channel bed does not erode ($E = 0$): the erosion efficiency of the original benchmark would strip some 3 m of bed per second at 10 m/s, far beyond what a lahar erodes. The granular friction of dense flows, also part of the model, is switched off. The drag is the **Chézy** law of a dilute turbulent flow, opposed to the motion and growing with the square of the velocity:
+
+```math
+\tau = C_d \cdot \bar{\rho} \cdot u \cdot \lvert u \rvert, \qquad C_d = 0.01
+```
+
+The value of $`C_d`$ corresponds to a Manning coefficient of about 0.04 for a depth of 2 m.
 
 **The lake** is the same model with other parameters: pure water at rest, 15 m deep and 3000 m long, on a flat bed, closed at the far shore. The channel ends at a lip above the lake surface, the front of a delta: the lake cannot flow back up, and the exchange goes one way.
 
@@ -51,11 +66,23 @@ Every number on this page, the parameters of the model as well as the results, c
 c = \sqrt{\frac{g \cdot h_1 \cdot (h_1 + h_0)}{2 \cdot h_0}}, \qquad u_1 = c \cdot \left(1 - \frac{h_0}{h_1}\right)
 ```
 
-A bore of finite height runs faster than a small wave, whose speed is $`\sqrt{g \cdot h_0}`$ = 12.13 m/s in 15 m of water. The bore runs into pure water, and the solids of the lahar follow it at $`u_1`$, slower than $c$: the relations hold whatever the density of the inflow.
+A bore of finite height runs faster than a small wave, whose speed in still water of depth $`h_0`$ is
+
+```math
+\sqrt{g \cdot h_0} = 12.13 \text{ m/s} \quad \text{for } h_0 = 15 \text{ m}
+```
+
+The bore runs into pure water, and the solids of the lahar follow it at $`u_1`$, slower than $c$: the relations hold whatever the density of the inflow.
 
 ## The numerical problem
 
-**Space.** Both domains use a conservative finite-volume scheme, `ShallowLayerFlux`, defined with the model: a **Rusanov flux** on a reconstruction limited by MinMod ([Spatial integrators](Spatial-integrators#total-variation-and-limiters)). At each face, the Rusanov flux takes the average of the physical fluxes computed from the two reconstructed states, minus a dissipation proportional to the jump between them and to the fastest local wave speed, $\lvert u \rvert + \sqrt{g \cdot h}$. It is simple, robust on bores and dry fronts, and more diffusive than exact Riemann solvers. The two grids share the spacing $\Delta x$ = 5 m: 801 nodes in the channel, 601 in the lake. The spacing must be the same on both, because the bed-slope gradient is computed by a single chain of calculators for every domain.
+**Space.** Both domains use a conservative finite-volume scheme, `ShallowLayerFlux`, defined with the model: a **Rusanov flux** on a reconstruction limited by MinMod ([Spatial integrators](Spatial-integrators#total-variation-and-limiters)). At each face, the reconstruction gives a state on the left, $`U_L`$, and one on the right, $`U_R`$ (each made of the three transported quantities $m$, $p$ and $s$; the bed $b$ has no flux). The Rusanov flux takes the average of the physical fluxes of the two states, minus a dissipation proportional to the jump between them:
+
+```math
+F_{face} = \frac{F(U_L) + F(U_R)}{2} - \frac{a}{2} \cdot (U_R - U_L), \qquad a = \max\left(\lvert u \rvert + \sqrt{g \cdot h}\right)
+```
+
+where $a$, the largest of the local wave speeds on the two sides, sets the strength of the dissipation. The scheme is simple, robust on bores and dry fronts, and more diffusive than exact Riemann solvers. The two grids share the spacing $\Delta x$ = 5 m: 801 nodes in the channel, 601 in the lake. The spacing must be the same on both, because the bed-slope gradient is computed by a single chain of calculators for every domain.
 
 **Time.** Explicit Euler with $\Delta t$ = 0.1 s, the integrator for which the guards of the source term against overshoots were written. The largest wave speed times $\Delta t / \Delta x$ is about 0.3, within the Courant–Friedrichs–Lewy limit ([Numerical stability](Physical-equations#numerical-stability)). A state is saved every 5 s up to $t$ = 600 s, before the bore reaches the far shore.
 
@@ -95,7 +122,13 @@ flowchart TD
 
 ## Result and comparison with the exact solution
 
-**The flow at the lip.** The lahar wets the channel outlet between 300 and 400 s. At the outlet it runs at about 10 m/s over a depth of 1.9 m, with a solids fraction of 0.165 and a discharge of 19 m²/s, against 0.2 and 21 m²/s at the source: settling has removed about a quarter of the solids on the way. Its **Froude number** $u / \sqrt{g \cdot h}$, the ratio of the flow speed to the speed of small surface waves, is 2.34: the flow is supercritical, faster than the waves, as expected on a 3° slope.
+**The flow at the lip.** The lahar wets the channel outlet between 300 and 400 s. At the outlet it runs at about 10 m/s over a depth of 1.9 m, with a solids fraction of 0.165 and a discharge of 19 m²/s, against 0.2 and 21 m²/s at the source: settling has removed about a quarter of the solids on the way. Its **Froude number**, the ratio of the flow speed to the speed of small surface waves,
+
+```math
+\text{Fr} = \frac{u}{\sqrt{g \cdot h}}
+```
+
+is 2.34: the flow is supercritical, faster than the waves, as expected on a 3° slope.
 
 **The checks.**
 
@@ -107,7 +140,19 @@ flowchart TD
 | Bore celerity, $`\lvert c - c_{RH} \rvert / c_{RH}`$ | $1.15 \cdot 10^{-3}$ | $2.5 \cdot 10^{-3}$ |
 | Mass relation, $`\lvert u_1 - c \cdot (1 - h_0 / h_1) \rvert / u_1`$ | $2.11 \cdot 10^{-3}$ | $4 \cdot 10^{-3}$ |
 
-The inventories of the exchange count the layer and the deposit, $`m + \rho_b \cdot b`$ per unit length ($`s + \psi_b \cdot b`$ for the solids), each node as a cell of width $\Delta x$. Their differences are rounding errors. For the bore, the example locates the toe at each saved state from 500 s, where the depth crosses $`(h_0 + h_1)/2`$, averages $`h_1`$ and $`u_1`$ over the nodes 40 to 100 m behind it, and derives the celerity from centred differences of the toe position between saved states, over 19 states. At 600 s the toe is at 6620 m, 2620 m into the lake, with $`h_1`$ = 16.55 m and $`u_1`$ = 1.22 m/s; the Rankine–Hugoniot speed is then 13.1 m/s, above the 12.13 m/s of a small wave.
+The inventories of the exchange count the layer and the deposit, per unit length, each node as a cell of width $\Delta x$:
+
+```math
+\text{mass: } m + \rho_b \cdot b, \qquad \text{solids: } s + \psi_b \cdot b
+```
+
+Their differences are rounding errors. For the bore, the example locates the toe at each saved state from 500 s, where the depth crosses the mean of the two depths,
+
+```math
+h(x_f) = \frac{h_0 + h_1}{2}
+```
+
+averages $`h_1`$ and $`u_1`$ over the nodes 40 to 100 m behind it, and derives the celerity from centred differences of the toe position between saved states, over 19 states. At 600 s the toe is at 6620 m, 2620 m into the lake, with $`h_1`$ = 16.55 m and $`u_1`$ = 1.22 m/s; the Rankine–Hugoniot speed is then 13.1 m/s, above the 12.13 m/s of a small wave.
 
 **Where the bore errors come from.** They depend neither on $\Delta x$ (2.5 and 1.25 m give the same), nor on $\Delta t$ (0.05 s), nor on the integrator (RK4): they come from averaging $`h_1`$ behind a front that friction slowly reshapes. Averaged 100 to 300 m behind the toe, $`h_1`$ gives errors up to $6 \cdot 10^{-3}$ on the mass relation; without friction in the lake, both errors stay under $3 \cdot 10^{-3}$ in both windows.
 
@@ -141,20 +186,29 @@ Toutes les valeurs chiffrées de cette page, paramètres du modèle comme résul
 
 ![Un lahar qui descend un chenal jusqu'à un lac, et le ressaut dans le lac à t = 600 s](example-lahar-lake-wave.svg)
 
-**Une couche moyennée sur sa hauteur.** Un lahar est bien plus mince que long : quelques mètres de hauteur sur des kilomètres. On peut donc moyenner sa vitesse et sa composition sur la hauteur, et décrire l'écoulement le long de l'axe $x$ du chenal par quelques champs : la hauteur $h$, la vitesse moyennée sur la hauteur $u$, et la **fraction solide** $\psi$, la part du volume occupée par les grains. C'est la même réduction que pour les équations en eaux peu profondes ([Domaines physiques](Physical-equations#écoulement-à-surface-libre-eaux-peu-profondes)). Le mélange a une **masse volumique apparente** $`\bar{\rho} = \rho_f \cdot (1 - \psi) + \rho_s \cdot \psi`$, comprise entre celle de l'eau, $`\rho_f`$ = 1000 kg/m³, et celle des grains, $`\rho_s`$ = 2650 kg/m³ (quartz).
-
-**Le modèle.** L'exemple utilise la réduction à une dimension du modèle de Woodhouse, Hogg et Phillips ([DQ-032](https://github.com/biface/oxiflow/issues/85)). Il conserve quatre grandeurs par unité de largeur : la masse $`m = \bar{\rho} \cdot h`$, la quantité de mouvement $`p = \bar{\rho} \cdot h \cdot u`$, le volume de solides $s = h \cdot \psi$, et la cote du fond $b$, qui change quand des grains se déposent ou sont érodés :
+**Une couche moyennée sur sa hauteur.** Un lahar est bien plus mince que long : quelques mètres de hauteur sur des kilomètres. On peut donc moyenner sa vitesse et sa composition sur la hauteur, et décrire l'écoulement le long de l'axe $x$ du chenal par quelques champs : la hauteur $h$, la vitesse moyennée sur la hauteur $u$, et la **fraction solide** $\psi$, la part du volume occupée par les grains. C'est la même réduction que pour les équations en eaux peu profondes ([Domaines physiques](Physical-equations#écoulement-à-surface-libre-eaux-peu-profondes)). Le mélange a une **masse volumique apparente**, comprise entre celle de l'eau, $`\rho_f`$ = 1000 kg/m³, et celle des grains, $`\rho_s`$ = 2650 kg/m³ (quartz), pondérées par la part de chacun :
 
 ```math
-\frac{\partial m}{\partial t} + \frac{\partial (m \cdot u)}{\partial x} = -\rho_b \cdot \frac{\partial b}{\partial t} + Q
+\bar{\rho} = \rho_f \cdot (1 - \psi) + \rho_s \cdot \psi
 ```
 
-```math
-\frac{\partial p}{\partial t} + \frac{\partial}{\partial x}\left(p \cdot u + \frac{1}{2} \cdot \bar{\rho} \cdot g \cdot h^2\right) = -\bar{\rho} \cdot g \cdot h \cdot \frac{\partial b}{\partial x} - \tau
-```
+**Le modèle.** L'exemple utilise la réduction à une dimension du modèle de Woodhouse, Hogg et Phillips ([DQ-032](https://github.com/biface/oxiflow/issues/85)). Il conserve quatre grandeurs par unité de largeur : la masse, la quantité de mouvement, le volume de solides, et la cote du fond $b$, qui change quand des grains se déposent ou sont érodés :
 
 ```math
-\frac{\partial s}{\partial t} + \frac{\partial (s \cdot u)}{\partial x} = -(D - E) + \psi_{src} \cdot Q, \qquad \frac{\partial b}{\partial t} = \frac{D - E}{\psi_b}
+m = \bar{\rho} \cdot h, \qquad p = \bar{\rho} \cdot h \cdot u, \qquad s = h \cdot \psi, \qquad b
+```
+
+Elles obéissent à quatre équations, une par grandeur conservée :
+
+```math
+\left\{
+\begin{aligned}
+\frac{\partial m}{\partial t} + \frac{\partial (m \cdot u)}{\partial x} &= -\rho_b \cdot \frac{\partial b}{\partial t} + Q \\
+\frac{\partial p}{\partial t} + \frac{\partial}{\partial x}\left(p \cdot u + \frac{1}{2} \cdot \bar{\rho} \cdot g \cdot h^2\right) &= -\bar{\rho} \cdot g \cdot h \cdot \frac{\partial b}{\partial x} - \tau \\
+\frac{\partial s}{\partial t} + \frac{\partial (s \cdot u)}{\partial x} &= -(D - E) + \psi_{src} \cdot Q \\
+\frac{\partial b}{\partial t} &= \frac{D - E}{\psi_b}
+\end{aligned}
+\right.
 ```
 
 - chaque flux est une grandeur transportée à la vitesse $u$ ; le flux de quantité de mouvement ajoute la poussée de la pression hydrostatique, $`\bar{\rho} \cdot g \cdot h^2 / 2`$, avec $g$ = 9,81 m/s² ;
@@ -162,7 +216,13 @@ Toutes les valeurs chiffrées de cette page, paramètres du modèle comme résul
 - $D$ et $E$ sont les débits de dépôt et d'érosion des grains ; une couche déposée se tasse à $`\psi_b`$ = 0,6, avec la masse volumique $`\rho_b`$ ;
 - $`-\bar{\rho} \cdot g \cdot h \cdot \partial b / \partial x`$ est l'entraînement par la pente du fond, et $\tau$ le frottement du fond sur l'écoulement. L'équation complète de la quantité de mouvement porte un terme de plus, la quantité de mouvement échangée avec le fond quand des matériaux se déposent ou sont érodés ; il est écrit dans `examples/lahar_multifield.rs`.
 
-**Les choix de l'exemple.** Les grains sont des silts grossiers, de 0,05 mm de diamètre ; ils se déposent partout, mais assez lentement pour qu'environ les trois quarts atteignent le lac. Le fond du chenal ne s'érode pas ($E = 0$) : l'efficacité d'érosion du cas de référence d'origine arracherait quelque 3 m de fond par seconde à 10 m/s, bien au-delà de ce qu'érode un lahar. Le frottement est la loi de **Chézy** d'un écoulement turbulent dilué, $`\tau = C_d \cdot \bar{\rho} \cdot u \cdot \lvert u \rvert`$ avec $`C_d`$ = 0,01 (un coefficient de Manning d'environ 0,04 pour une hauteur de 2 m), opposé au mouvement ; le frottement granulaire des écoulements denses, qui fait aussi partie du modèle, est désactivé.
+**Les choix de l'exemple.** Les grains sont des silts grossiers (sorte de limons), de 0,05 mm de diamètre ; ils se déposent partout, mais assez lentement pour qu'environ les trois quarts atteignent le lac. Le fond du chenal ne s'érode pas ($E = 0$) : l'efficacité d'érosion du cas de référence d'origine arracherait quelque 3 m de fond par seconde à 10 m/s, bien au-delà de ce qu'érode un lahar. Le frottement granulaire des écoulements denses, qui fait aussi partie du modèle, est désactivé. Le frottement est la loi de **Chézy** d'un écoulement turbulent dilué, opposée au mouvement et croissant avec le carré de la vitesse :
+
+```math
+\tau = C_d \cdot \bar{\rho} \cdot u \cdot \lvert u \rvert, \qquad C_d = 0{,}01
+```
+
+Cette valeur de $`C_d`$ correspond à un coefficient de Manning d'environ 0,04 pour une hauteur de 2 m.
 
 **Le lac** est le même modèle avec d'autres paramètres : de l'eau pure au repos, de 15 m de profondeur et de 3000 m de long, sur un fond plat, fermé sur la rive opposée. Le chenal se termine par une lèvre au-dessus de la surface du lac, le front d'un delta : le lac ne peut pas remonter, et l'échange se fait dans un seul sens.
 
@@ -172,11 +232,23 @@ Toutes les valeurs chiffrées de cette page, paramètres du modèle comme résul
 c = \sqrt{\frac{g \cdot h_1 \cdot (h_1 + h_0)}{2 \cdot h_0}}, \qquad u_1 = c \cdot \left(1 - \frac{h_0}{h_1}\right)
 ```
 
-Un ressaut de hauteur finie va plus vite qu'une petite onde, dont la vitesse vaut $`\sqrt{g \cdot h_0}`$ = 12,13 m/s dans 15 m d'eau. Le ressaut avance dans de l'eau pure, et les solides du lahar le suivent à $`u_1`$, moins vite que $c$ : les relations valent quelle que soit la masse volumique de l'écoulement entrant.
+Un ressaut de hauteur finie va plus vite qu'une petite onde, dont la vitesse dans une eau calme de hauteur $`h_0`$ vaut
+
+```math
+\sqrt{g \cdot h_0} = 12{,}13 \text{ m/s} \quad \text{pour } h_0 = 15 \text{ m}
+```
+
+Le ressaut avance dans de l'eau pure, et les solides du lahar le suivent à $`u_1`$, moins vite que $c$ : les relations valent quelle que soit la masse volumique de l'écoulement entrant.
 
 ## Le problème numérique
 
-**L'espace.** Les deux domaines utilisent un schéma de volumes finis conservatif, `ShallowLayerFlux`, défini avec le modèle : un **flux de Rusanov** sur une reconstruction limitée par MinMod ([Intégrateurs spatiaux](Spatial-integrators#variation-totale-et-limiteurs)). À chaque face, le flux de Rusanov prend la moyenne des flux physiques calculés à partir des deux états reconstruits, moins une dissipation proportionnelle au saut entre eux et à la vitesse d'onde locale la plus rapide, $\lvert u \rvert + \sqrt{g \cdot h}$. Il est simple, robuste sur les ressauts et les fronts secs, et plus diffusif que les solveurs de Riemann exacts. Les deux grilles partagent le pas $\Delta x$ = 5 m : 801 nœuds dans le chenal, 601 dans le lac. Le pas doit être le même sur les deux, car le gradient de la pente du fond est calculé par une seule chaîne de calculateurs pour tous les domaines.
+**L'espace.** Les deux domaines utilisent un schéma de volumes finis conservatif, `ShallowLayerFlux`, défini avec le modèle : un **flux de Rusanov** sur une reconstruction limitée par MinMod ([Intégrateurs spatiaux](Spatial-integrators#variation-totale-et-limiteurs)). À chaque face, la reconstruction donne un état à gauche, $`U_L`$, et un à droite, $`U_R`$ (chacun formé des trois grandeurs transportées $m$, $p$ et $s$ ; le fond $b$ n'a pas de flux). Le flux de Rusanov prend la moyenne des flux physiques des deux états, moins une dissipation proportionnelle au saut entre eux :
+
+```math
+F_{face} = \frac{F(U_L) + F(U_R)}{2} - \frac{a}{2} \cdot (U_R - U_L), \qquad a = \max\left(\lvert u \rvert + \sqrt{g \cdot h}\right)
+```
+
+où $a$, la plus grande des vitesses d'onde locales des deux côtés, règle l'intensité de la dissipation. Le schéma est simple, robuste sur les ressauts et les fronts secs, et plus diffusif que les solveurs de Riemann exacts. Les deux grilles partagent le pas $\Delta x$ = 5 m : 801 nœuds dans le chenal, 601 dans le lac. Le pas doit être le même sur les deux, car le gradient de la pente du fond est calculé par une seule chaîne de calculateurs pour tous les domaines.
 
 **Le temps.** Euler explicite avec $\Delta t$ = 0,1 s, l'intégrateur pour lequel ont été écrites les gardes du terme source contre les dépassements. La plus grande vitesse d'onde multipliée par $\Delta t / \Delta x$ vaut environ 0,3, dans la limite de Courant–Friedrichs–Lewy ([Stabilité numérique](Physical-equations#stabilité-numérique)). Un état est sauvegardé toutes les 5 s jusqu'à $t$ = 600 s, avant que le ressaut n'atteigne la rive opposée.
 
@@ -216,7 +288,13 @@ flowchart TD
 
 ## Résultat et comparaison avec la solution exacte
 
-**L'écoulement à la lèvre.** Le lahar mouille la sortie du chenal entre 300 et 400 s. À la sortie, il avance à environ 10 m/s sur une hauteur de 1,9 m, avec une fraction solide de 0,165 et un débit de 19 m²/s, contre 0,2 et 21 m²/s à la source : le dépôt a retiré environ un quart des solides en chemin. Son **nombre de Froude** $u / \sqrt{g \cdot h}$, le rapport de la vitesse de l'écoulement à celle des petites ondes de surface, vaut 2,34 : l'écoulement est torrentiel, plus rapide que les ondes, comme on l'attend sur une pente de 3°.
+**L'écoulement à la lèvre.** Le lahar mouille la sortie du chenal entre 300 et 400 s. À la sortie, il avance à environ 10 m/s sur une hauteur de 1,9 m, avec une fraction solide de 0,165 et un débit de 19 m²/s, contre 0,2 et 21 m²/s à la source : le dépôt a retiré environ un quart des solides en chemin. Son **nombre de Froude**, le rapport de la vitesse de l'écoulement à celle des petites ondes de surface,
+
+```math
+\text{Fr} = \frac{u}{\sqrt{g \cdot h}}
+```
+
+vaut 2,34 : l'écoulement est torrentiel, plus rapide que les ondes, comme on l'attend sur une pente de 3°.
 
 **Les vérifications.**
 
@@ -228,7 +306,19 @@ flowchart TD
 | Célérité du ressaut, $`\lvert c - c_{RH} \rvert / c_{RH}`$ | $1{,}15 \cdot 10^{-3}$ | $2{,}5 \cdot 10^{-3}$ |
 | Relation de masse, $`\lvert u_1 - c \cdot (1 - h_0 / h_1) \rvert / u_1`$ | $2{,}11 \cdot 10^{-3}$ | $4 \cdot 10^{-3}$ |
 
-Les inventaires de l'échange comptent la couche et le dépôt, $`m + \rho_b \cdot b`$ par unité de longueur ($`s + \psi_b \cdot b`$ pour les solides), chaque nœud comme une cellule de largeur $\Delta x$. Leurs différences sont des erreurs d'arrondi. Pour le ressaut, l'exemple repère le pied à chaque état sauvegardé à partir de 500 s, là où la hauteur franchit $`(h_0 + h_1)/2`$, moyenne $`h_1`$ et $`u_1`$ sur les nœuds situés de 40 à 100 m derrière lui, et tire la célérité de différences centrées de la position du pied entre états sauvegardés, sur 19 états. À 600 s, le pied est à 6620 m, 2620 m à l'intérieur du lac, avec $`h_1`$ = 16,55 m et $`u_1`$ = 1,22 m/s ; la vitesse de Rankine–Hugoniot vaut alors 13,1 m/s, au-dessus des 12,13 m/s d'une petite onde.
+Les inventaires de l'échange comptent la couche et le dépôt, par unité de longueur, chaque nœud comme une cellule de largeur $\Delta x$ :
+
+```math
+\text{masse : } m + \rho_b \cdot b, \qquad \text{solides : } s + \psi_b \cdot b
+```
+
+Leurs différences sont des erreurs d'arrondi. Pour le ressaut, l'exemple repère le pied à chaque état sauvegardé à partir de 500 s, là où la hauteur franchit la moyenne des deux hauteurs,
+
+```math
+h(x_f) = \frac{h_0 + h_1}{2}
+```
+
+moyenne $`h_1`$ et $`u_1`$ sur les nœuds situés de 40 à 100 m derrière lui, et tire la célérité de différences centrées de la position du pied entre états sauvegardés, sur 19 états. À 600 s, le pied est à 6620 m, 2620 m à l'intérieur du lac, avec $`h_1`$ = 16,55 m et $`u_1`$ = 1,22 m/s ; la vitesse de Rankine–Hugoniot vaut alors 13,1 m/s, au-dessus des 12,13 m/s d'une petite onde.
 
 **D'où viennent les écarts du ressaut.** Ils ne dépendent ni de $\Delta x$ (2,5 et 1,25 m donnent les mêmes), ni de $\Delta t$ (0,05 s), ni de l'intégrateur (RK4) : ils viennent de la moyenne de $`h_1`$ derrière un front que le frottement remodèle lentement. Moyennée de 100 à 300 m derrière le pied, $`h_1`$ donne des écarts allant jusqu'à $6 \cdot 10^{-3}$ sur la relation de masse ; sans frottement dans le lac, les deux écarts restent sous $3 \cdot 10^{-3}$ dans les deux fenêtres.
 
