@@ -17,6 +17,7 @@
 
 **Reference examples**
 - [Competitive frontal analysis](Example-competitive-frontal-analysis#English)
+- [Heat transfer in a bar](Example-heat-transfer-1d#English)
 
 **Performance**
 - [Dispatch abaques](Dispatch-abaques#English)
@@ -42,6 +43,7 @@
 
 **Exemples de référence**
 - [Analyse frontale compétitive](Example-competitive-frontal-analysis#French)
+- [Transfert thermique dans une barre](Example-heat-transfer-1d#French)
 
 **Performance**
 - [Abaques de dispatch](Dispatch-abaques#French)

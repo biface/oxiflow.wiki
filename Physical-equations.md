@@ -172,7 +172,7 @@ Example: [competitive frontal analysis](Example-competitive-frontal-analysis#Eng
 
 **With oxiflow.** Two cases share one model. For a conductivity that varies along the bar, the model expands the derivative, $`\lambda \cdot T'' + \lambda' \cdot T'`$ (a prime denotes $\partial / \partial x$), and reads four context values: the Laplacian and the centred gradient of $T$ (`FDLaplacianCalculator`, `FDGradientCalculator`), and $\lambda$ and its derivative as coefficient fields (`CoefficientField::of_x`). Both ends are held by `Dirichlet` conditions. A homogeneous bar cooling from 100 °C with its ends held at 20 °C is advanced by Crank–Nicolson and BDF2 with steps of 0.5 s and checked against the exact Fourier-series solution; a bar whose conductivity doubles from one end to the other is brought to its steady state by Backward Euler with steps of 50 s and checked against the exact logarithmic profile.
 
-Example: `heat_transfer_1d`.
+Example: [heat transfer in a bar](Example-heat-transfer-1d#English), `heat_transfer_1d`.
 
 ### Reaction–diffusion systems
 
@@ -552,7 +552,7 @@ Exemple : [analyse frontale compétitive](Example-competitive-frontal-analysis#F
 
 **Avec oxiflow.** Deux cas partagent un même modèle. Pour une conductivité qui varie le long de la barre, le modèle développe la dérivée, $`\lambda \cdot T'' + \lambda' \cdot T'`$ (un prime désigne $\partial / \partial x$), et lit quatre valeurs de contexte : le laplacien et le gradient centré de $T$ (`FDLaplacianCalculator`, `FDGradientCalculator`), et $\lambda$ et sa dérivée comme champs de coefficients (`CoefficientField::of_x`). Les deux extrémités sont tenues par des conditions `Dirichlet`. Une barre homogène qui refroidit depuis 100 °C, extrémités tenues à 20 °C, avance par Crank–Nicolson et BDF2 à pas de 0,5 s et se compare à la solution exacte en série de Fourier ; une barre dont la conductivité double d'un bout à l'autre est menée à son état stationnaire par Euler implicite à pas de 50 s et se compare au profil logarithmique exact.
 
-Exemple : `heat_transfer_1d`.
+Exemple : [transfert thermique dans une barre](Example-heat-transfer-1d#French), `heat_transfer_1d`.
 
 ### Systèmes de réaction–diffusion
 
