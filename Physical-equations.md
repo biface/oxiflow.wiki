@@ -195,7 +195,7 @@ Example: [heat transfer in a bar](Example-heat-transfer-1d#English), `heat_trans
 
 **With oxiflow.** The state is a `VectorField` with two columns, $u$ and $v$; the model reads the Laplacian of each column from an `FDLaplacianCalculator` built for that component. The ring is closed by the model itself: the calculator takes one-sided stencils at the two end nodes, and the model replaces them with the centred stencil across the closure, node $n - 1$ being followed by node 0. oxiflow has no periodic condition for finite differences. RK4 advances both cases. The growth rates of small modes are checked against the exact rates of the linearised equations, and the self-replicating pulses against their count at three times.
 
-Example: `gray_scott_1d`.
+Example: [Gray–Scott reaction–diffusion](Example-gray-scott-1d#English), `gray_scott_1d`.
 
 ### Flow in porous media
 
@@ -575,7 +575,7 @@ Exemple : [transfert thermique dans une barre](Example-heat-transfer-1d#French),
 
 **Avec oxiflow.** L'état est un `VectorField` à deux colonnes, $u$ et $v$ ; le modèle lit le laplacien de chaque colonne dans un `FDLaplacianCalculator` construit pour cette composante. L'anneau est refermé par le modèle lui-même : le calculateur prend des stencils décentrés aux deux nœuds d'extrémité, et le modèle les remplace par le stencil centré à travers la fermeture, le nœud $n - 1$ étant suivi du nœud 0. oxiflow n'a pas de condition périodique pour les différences finies. RK4 fait avancer les deux cas. Les taux de croissance de petits modes se comparent aux taux exacts des équations linéarisées, et les impulsions auto-réplicantes à leur nombre à trois instants.
 
-Exemple : `gray_scott_1d`.
+Exemple : [réaction–diffusion de Gray–Scott](Example-gray-scott-1d#French), `gray_scott_1d`.
 
 ### Écoulement en milieu poreux
 
