@@ -19,6 +19,7 @@
 - [Competitive frontal analysis](Example-competitive-frontal-analysis#English)
 - [Heat transfer in a bar](Example-heat-transfer-1d#English)
 - [Gray–Scott reaction–diffusion](Example-gray-scott-1d#English)
+- [Burgers boundary layer](Example-burgers-boundary-layer#English)
 
 **Performance**
 - [Dispatch abaques](Dispatch-abaques#English)
@@ -46,6 +47,7 @@
 - [Analyse frontale compétitive](Example-competitive-frontal-analysis#French)
 - [Transfert thermique dans une barre](Example-heat-transfer-1d#French)
 - [Réaction–diffusion de Gray–Scott](Example-gray-scott-1d#French)
+- [Couche limite de Burgers](Example-burgers-boundary-layer#French)
 
 **Performance**
 - [Abaques de dispatch](Dispatch-abaques#French)

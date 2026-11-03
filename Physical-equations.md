@@ -291,7 +291,7 @@ Example: `magnetic_diffusion_1d`.
 
 **With oxiflow.** The model (`rsc/models/viscous_burgers.rs`) uses the advective form and reads the centred gradient and the Laplacian of $u$ from two calculators. A viscous shock runs into a wall where `Dirichlet` conditions hold the velocity at zero, and relaxes into a steady boundary layer; RK4 advances it, and the layer is checked against its exact profile for three Reynolds numbers.
 
-Example: `burgers_boundary_layer`.
+Example: [Burgers boundary layer](Example-burgers-boundary-layer#English), `burgers_boundary_layer`.
 
 ### Electrochemical transport (without an example)
 
@@ -671,7 +671,7 @@ Exemple : `magnetic_diffusion_1d`.
 
 **Avec oxiflow.** Le modèle (`rsc/models/viscous_burgers.rs`) utilise la forme advective et lit le gradient centré et le laplacien de $u$ dans deux calculateurs. Un choc visqueux arrive sur une paroi où des conditions `Dirichlet` tiennent la vitesse à zéro, et se relaxe en une couche limite stationnaire ; RK4 le fait avancer, et la couche se compare à son profil exact pour trois nombres de Reynolds.
 
-Exemple : `burgers_boundary_layer`.
+Exemple : [couche limite de Burgers](Example-burgers-boundary-layer#French), `burgers_boundary_layer`.
 
 ### Transport électrochimique (sans exemple)
 
