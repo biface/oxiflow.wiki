@@ -273,8 +273,7 @@ A flux scheme on $n$ cells needs neighbours beyond the first and last cells. `Fl
 
 ```mermaid
 flowchart LR
-    A["state u, cell averages"] --> B["check_cfl\nv, ctx.time_step(), Δx"]
-    B --> C["face fluxes\nreconstruction of the scheme"]
+    A["state u, cell averages"] --> C["face fluxes\nreconstruction of the scheme"]
     C --> D{"FluxBoundary"}
     D -->|Periodic| E["wrapped neighbours"]
     D -->|Truncation| F["edge cells copy the nearest full stencil"]
@@ -311,9 +310,11 @@ flowchart TD
 
 ### Stability check
 
-Every flux scheme of the crate checks the advective Courant–Friedrichs–Lewy condition, $\lvert v \rvert \cdot \Delta t / \Delta x \le 1$, at each call of `apply()`, with the step it finds in the context (`ctx.time_step()`). Above 1 it returns `PreconditionFailed` instead of a result. The diffusive limit is not checked.
+A flux scheme does not check the Courant–Friedrichs–Lewy condition. The limit belongs to the pair formed by a spatial scheme and a time integrator, and a scheme sees neither the integrator nor its step control, so the explicit integrators check it ([DA-073](https://github.com/biface/oxiflow/issues/229), [#228](https://github.com/biface/oxiflow/issues/228)). The scheme states what the check needs: `FluxDivergenceOperator::max_wave_speed`, a required method, returns the largest absolute wave speed of the scheme on a field. It takes the field and the context, so that a speed read from the state or from a context variable is possible; the schemes of the crate return $\lvert v \rvert$, the same on any field.
 
-The check runs whatever integrator calls the scheme. An implicit integrator passes its own step through the context too, so with a flux scheme of the crate it cannot run above a Courant number of 1, even though Backward Euler with an upwind flux would be stable there.
+`PhysicalModel::max_wave_speed` relays the speed to the solver, which only sees a model. `DiscretizedModel` returns the speed of its scheme; `CompositeModel` returns the sum of the speeds its contributions declare, a bound for a sum of advective terms; `PrescribedInitialState` returns the speed of the model it wraps. A model without an advective term declares none, the default, and is not checked. A model that wraps another one must forward the method, or the model it wraps is not checked either. The lahar reference model implements it with the speed of its fastest cell, $`\lvert u \rvert + \sqrt{g \cdot h}`$, where $u$ is the flow velocity, $h$ the flow depth and $g$ the acceleration of gravity.
+
+The explicit integrators evaluate that speed $`v_{max}`$ on the state at the start of each step and compare the step with $`\Delta x / v_{max}`$, $\Delta x$ being the characteristic length of the mesh. Forward Euler and RK4 refuse a larger step with `PreconditionFailed`; DoPri45 shortens its step to the limit ([Explicit solvers](Explicit-solvers#English)). The implicit integrators do not check: they run any flux scheme above a Courant number of 1. The diffusive limit is not checked.
 
 ### Building a scheme from configuration
 
@@ -339,7 +340,8 @@ With the `parallel` feature, the loops run in parallel above a node count, `para
 | fewer nodes than the stencil needs (2 for the gradients, 3 for the Laplacian) | `InvalidDomain` from the operator, reported as `PreconditionFailed` by the calculators |
 | non-uniform or non-1D mesh under a calculator | `PreconditionFailed`, with the reason found at construction |
 | too few cells for the chosen `FluxBoundary` | `InvalidDomain` or `PreconditionFailed` |
-| Courant number above 1 | `PreconditionFailed` from `check_cfl` |
+| Courant number above 1 under Forward Euler or RK4 | `PreconditionFailed` from the solver (contexts `ForwardEulerSolver::step`, `RK4Solver::step`); DoPri45 shortens its step instead |
+| wave speed declared NaN, infinite or negative | `PreconditionFailed` from the explicit solver (context `PhysicalModel::max_wave_speed`) |
 | boundary condition without `ghost_value()` under `GhostCell` | `PreconditionFailed` |
 
 Numerical blow-up from a step that is too large for the integrator is not detected here; the solver's `check_finite` catches it after the step.
@@ -348,7 +350,7 @@ Numerical blow-up from a step that is too large for the integrator is not detect
 
 - **1D uniform grids only.** Every scheme targets `UniformGrid1D`; nD structured grids come with [DD-051](https://github.com/biface/oxiflow/issues/152) (v0.11.5 [J11]), finite elements with the v0.11.0 and v0.12.0 milestones.
 - **Linear flux with constant coefficients.** The flux schemes of the crate cover $v \cdot u - D \cdot \partial u / \partial x$ with constant $v$ and $D$ on a scalar field. A nonlinear flux or a system is written as its own `FluxDivergenceOperator`, as the lahar reference model does (Rusanov flux, MinMod-limited MUSCL on three fields), or with finite-difference derivatives inside the model, as the Burgers reference model does.
-- **Courant–Friedrichs–Lewy check on every integrator.** See [Stability check](#stability-check).
+- **Courant–Friedrichs–Lewy check through the declared speed only.** A model that declares no wave speed (an advection written with finite-difference derivatives, for instance) is not checked; the check uses one speed and one length for the whole mesh, and per-axis speeds and lengths come with the nD structured grid ([DD-051](https://github.com/biface/oxiflow/issues/152)). See [Stability check](#stability-check).
 - **`AdaptiveFlux` blends `WENO3` only**; no use has needed `WENO5` in the blend.
 
 ## Where to go next
@@ -637,8 +639,7 @@ Un schéma de flux sur $n$ cellules a besoin de voisins au-delà de la première
 
 ```mermaid
 flowchart LR
-    A["état u, moyennes de cellule"] --> B["check_cfl\nv, ctx.time_step(), Δx"]
-    B --> C["flux aux faces\nreconstruction du schéma"]
+    A["état u, moyennes de cellule"] --> C["flux aux faces\nreconstruction du schéma"]
     C --> D{"FluxBoundary"}
     D -->|Periodic| E["voisins repliés"]
     D -->|Truncation| F["les cellules d'extrémité copient le stencil complet le plus proche"]
@@ -675,9 +676,11 @@ flowchart TD
 
 ### Contrôle de stabilité
 
-Chaque schéma de flux du crate vérifie la condition de Courant–Friedrichs–Lewy advective, $\lvert v \rvert \cdot \Delta t / \Delta x \le 1$, à chaque appel de `apply()`, avec le pas qu'il trouve dans le contexte (`ctx.time_step()`). Au-delà de 1, il renvoie `PreconditionFailed` au lieu d'un résultat. La limite diffusive n'est pas vérifiée.
+Un schéma de flux ne vérifie pas la condition de Courant–Friedrichs–Lewy. La limite appartient au couple formé par un schéma spatial et un intégrateur temporel, et un schéma ne voit ni l'intégrateur ni son contrôle du pas ; ce sont donc les intégrateurs explicites qui la vérifient ([DA-073](https://github.com/biface/oxiflow/issues/229), [#228](https://github.com/biface/oxiflow/issues/228)). Le schéma fournit ce dont le contrôle a besoin : `FluxDivergenceOperator::max_wave_speed`, une méthode requise, renvoie la plus grande vitesse d'onde absolue du schéma sur un champ. Elle reçoit le champ et le contexte, pour qu'une vitesse lue dans l'état ou dans une variable de contexte soit possible ; les schémas du crate renvoient $\lvert v \rvert$, la même sur tout champ.
 
-Le contrôle s'exécute quel que soit l'intégrateur qui appelle le schéma. Un intégrateur implicite transmet lui aussi son pas par le contexte ; avec un schéma de flux du crate, il ne peut donc pas dépasser un nombre de Courant de 1, alors qu'Euler implicite avec un flux amont y serait stable.
+`PhysicalModel::max_wave_speed` transmet la vitesse au solveur, qui ne voit qu'un modèle. `DiscretizedModel` renvoie la vitesse de son schéma ; `CompositeModel` renvoie la somme des vitesses que déclarent ses contributions, une borne pour une somme de termes advectifs ; `PrescribedInitialState` renvoie la vitesse du modèle qu'il enveloppe. Un modèle sans terme advectif n'en déclare aucune, le défaut, et n'est pas contrôlé. Un modèle qui en enveloppe un autre doit transmettre la méthode, faute de quoi le modèle enveloppé n'est pas contrôlé non plus. Le modèle de référence lahar l'implémente avec la vitesse de sa cellule la plus rapide, $`\lvert u \rvert + \sqrt{g \cdot h}`$, où $u$ est la vitesse de l'écoulement, $h$ sa hauteur et $g$ l'accélération de la pesanteur.
+
+Les intégrateurs explicites évaluent cette vitesse $`v_{max}`$ sur l'état au début de chaque pas et comparent le pas à $`\Delta x / v_{max}`$, $\Delta x$ étant la longueur caractéristique du maillage. Euler explicite et RK4 refusent un pas plus grand avec `PreconditionFailed` ; DoPri45 raccourcit son pas à la limite ([Solveurs explicites](Explicit-solvers#French)). Les intégrateurs implicites ne contrôlent pas : ils exécutent tout schéma de flux au-delà d'un nombre de Courant de 1. La limite diffusive n'est pas vérifiée.
 
 ### Construire un schéma par configuration
 
@@ -703,7 +706,8 @@ Avec la feature `parallel`, les boucles passent en parallèle au-delà d'un nomb
 | moins de nœuds que le stencil n'en demande (2 pour les gradients, 3 pour le laplacien) | `InvalidDomain` de l'opérateur, rapportée en `PreconditionFailed` par les calculateurs |
 | maillage non uniforme ou non 1D sous un calculateur | `PreconditionFailed`, avec la raison trouvée à la construction |
 | trop peu de cellules pour la `FluxBoundary` choisie | `InvalidDomain` ou `PreconditionFailed` |
-| nombre de Courant supérieur à 1 | `PreconditionFailed` de `check_cfl` |
+| nombre de Courant supérieur à 1 sous Euler explicite ou RK4 | `PreconditionFailed` du solveur (contextes `ForwardEulerSolver::step`, `RK4Solver::step`) ; DoPri45 raccourcit plutôt son pas |
+| vitesse d'onde déclarée NaN, infinie ou négative | `PreconditionFailed` du solveur explicite (contexte `PhysicalModel::max_wave_speed`) |
 | condition aux limites sans `ghost_value()` sous `GhostCell` | `PreconditionFailed` |
 
 Une explosion numérique due à un pas trop grand pour l'intégrateur n'est pas détectée ici ; le `check_finite` du solveur l'intercepte après le pas.
@@ -712,7 +716,7 @@ Une explosion numérique due à un pas trop grand pour l'intégrateur n'est pas 
 
 - **Grilles uniformes 1D seulement.** Tous les schémas ciblent `UniformGrid1D` ; les grilles structurées nD arrivent avec [DD-051](https://github.com/biface/oxiflow/issues/152) (v0.11.5 [J11]), les éléments finis avec les jalons v0.11.0 et v0.12.0.
 - **Flux linéaire à coefficients constants.** Les schémas de flux du crate couvrent $v \cdot u - D \cdot \partial u / \partial x$ avec $v$ et $D$ constants sur un champ scalaire. Un flux non linéaire ou un système s'écrit comme son propre `FluxDivergenceOperator`, comme le fait le modèle de référence lahar (flux de Rusanov, MUSCL limité par MinMod sur trois champs), ou avec des dérivées par différences finies dans le modèle, comme le fait le modèle de référence Burgers.
-- **Contrôle de Courant–Friedrichs–Lewy pour tout intégrateur.** Voir [Contrôle de stabilité](#contrôle-de-stabilité).
+- **Contrôle de Courant–Friedrichs–Lewy par la seule vitesse déclarée.** Un modèle qui ne déclare pas de vitesse d'onde (une advection écrite avec des dérivées par différences finies, par exemple) n'est pas contrôlé ; le contrôle utilise une vitesse et une longueur pour tout le maillage, et les vitesses et longueurs par axe arriveront avec la grille structurée nD ([DD-051](https://github.com/biface/oxiflow/issues/152)). Voir [Contrôle de stabilité](#contrôle-de-stabilité).
 - **`AdaptiveFlux` ne mélange que `WENO3`** ; aucun usage n'a demandé `WENO5` dans le mélange.
 
 ## Pour aller plus loin

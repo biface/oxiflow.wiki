@@ -101,7 +101,7 @@ The eigenvalues of a semi-discrete system depend on the mesh. Two cases cover mo
 
 A system is **stiff** when its eigenvalues span very different magnitudes: some modes decay much faster than the dynamics of interest. Diffusion is the typical case: refining the mesh by a factor 2 multiplies the fastest eigenvalue by 4, so an explicit $\Delta t$ must shrink by 4 to resolve modes that vanish almost instantly and that nobody wants to follow. Fast reaction or adsorption kinetics coupled to slow transport give the same situation. The stability limit, not the accuracy wanted, then dictates $\Delta t$: this is the reason implicit methods exist.
 
-oxiflow does not check the CFL or diffusion limit for an explicit integrator: choosing $\Delta t$ is the caller's responsibility. The finite-volume and WENO schemes check the advective CFL condition themselves (see [Spatial integrators](Spatial-integrators#English)).
+The explicit integrators of oxiflow check the advective limit themselves, with a bound of 1 on the Courant number computed from the wave speed the model declares ([DA-073](https://github.com/biface/oxiflow/issues/229)): Forward Euler and RK4 refuse a larger step, DoPri45 shortens its own ([Explicit solvers](Explicit-solvers#English), [Spatial integrators](Spatial-integrators#stability-check)). The implicit integrators have no such limit and do not check. The diffusion limit is checked by no integrator: there, choosing $\Delta t$ is the caller's responsibility.
 
 ## A-stability and L-stability
 
@@ -331,7 +331,7 @@ Les valeurs propres d'un système semi-discret dépendent du maillage. Deux cas 
 
 Un système est **raide** quand ses valeurs propres s'étalent sur des ordres de grandeur très différents : certains modes décroissent bien plus vite que la dynamique qui intéresse. La diffusion en est le cas typique : raffiner le maillage d'un facteur 2 multiplie la valeur propre la plus rapide par 4, si bien qu'un $\Delta t$ explicite doit être divisé par 4 pour suivre des modes qui disparaissent presque instantanément et que personne ne cherche à suivre. Une cinétique de réaction ou d'adsorption rapide couplée à un transport lent produit la même situation. C'est alors la limite de stabilité, et non la précision voulue, qui impose $\Delta t$ : c'est la raison d'être des méthodes implicites.
 
-oxiflow ne vérifie pas la limite CFL ou de diffusion d'un intégrateur explicite : le choix de $\Delta t$ revient à l'appelant. Les schémas en volumes finis et WENO vérifient eux-mêmes la condition CFL advective (voir [Intégrateurs spatiaux](Spatial-integrators#French)).
+Les intégrateurs explicites d'oxiflow vérifient eux-mêmes la limite advective, avec une borne de 1 sur le nombre de Courant calculé à partir de la vitesse d'onde que déclare le modèle ([DA-073](https://github.com/biface/oxiflow/issues/229)) : Euler explicite et RK4 refusent un pas plus grand, DoPri45 raccourcit le sien ([Solveurs explicites](Explicit-solvers#French), [Intégrateurs spatiaux](Spatial-integrators#contrôle-de-stabilité)). Les intégrateurs implicites n'ont pas cette limite et ne contrôlent pas. La limite de diffusion n'est contrôlée par aucun intégrateur : là, le choix de $\Delta t$ revient à l'appelant.
 
 ## A-stabilité et L-stabilité
 

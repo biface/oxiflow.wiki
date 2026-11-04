@@ -58,6 +58,8 @@ Runs launched from an IDE are not used as references: the IDE can restrict the p
 
 Two defaults moved after this run, on its evidence: `CoefficientField` and the lahar flux, both from 10,000 to 100,000 nodes. The site diagnostics force their thresholds, so they do not depend on the defaults. In the orchestrator cases, neither site dispatches at either value: no grid of those scenarios reaches 10,000 nodes, and no scenario uses `CoefficientField`. The `inner_default` mode below therefore still describes the current defaults.
 
+The lahar flux was measured again after [#228](https://github.com/biface/oxiflow/issues/228), on the same host and from a terminal: see [Lahar flux](#lahar-flux).
+
 <a name="per-call"></a>
 ## Per call: one chart for every loop
 
@@ -222,6 +224,7 @@ Default: **1,000 nodes**. `lahar_multifield_source_dispatch` times one `compute_
 
 The diagnostic gives the same profile as the Langmuir rows, but the synthetic state is a costly one. In a real run, a step of the validation scenario (Chézy regime) on 1,000 nodes lasts about 94 µs sequentially, flux included, well under the 105 µs the diagnostic measures for the source alone. Under the orchestrator, with the orchestrator sequential, this loop at its default made the steps 1.1 to 1.7 times slower than forced sequential, from 1,000 to 4,000 nodes per domain. No reference state from the literature is available yet to measure it on: measure on your own flow before relying on the default.
 
+<a name="lahar-flux"></a>
 ### Lahar flux
 
 Default: **100,000 nodes** (10,000 before this run). `lahar_multifield_flux_dispatch` times one `apply` call of `ShallowLayerFlux` (two Rusanov face evaluations per node, after MinMod reconstruction) on the same synthetic flow.
@@ -230,13 +233,15 @@ Default: **100,000 nodes** (10,000 before this run). `lahar_multifield_flux_disp
 
 | Size | Sequential | Parallel | Parallel / sequential |
 |---:|---:|---:|---:|
-| 100 | 4.15 µs | 28.6 µs | 6.87 |
-| 1,000 | 39.9 µs | 110 µs | 2.75 |
-| 10,000 | 392 µs | 454 µs | 1.16 |
-| 100,000 | 4.27 ms | 3.23 ms | 0.76 |
-| 1,000,000 | 66.8 ms | 57.2 ms | 0.86 |
+| 100 | 3.81 µs | 25 µs | 6.58 |
+| 1,000 | 35.2 µs | 100 µs | 2.85 |
+| 10,000 | 359 µs | 377 µs | 1.05 |
+| 100,000 | 4.03 ms | 2.77 ms | 0.69 |
+| 1,000,000 | 63.7 ms | 54.9 ms | 0.86 |
 
-Parallel is 1.16 times slower at 10,000 nodes and wins at 100,000 (0.76). Each node reads and writes more memory than it computes, which puts the crossover well beyond the source's.
+Parallel is 1.05 times slower at 10,000 nodes and wins at 100,000 (0.69). Each node reads and writes more memory than it computes, which puts the crossover well beyond the source's.
+
+**Measured again after [#228](https://github.com/biface/oxiflow/issues/228).** `apply` no longer checks the advective stability condition, which has moved to the explicit integrators, so this case was run again on the same host, from a terminal, with `cargo bench --bench oxiflow_parallel --all-features -- lahar`. The lahar source diagnostic, whose code did not change, came within 1 % of the reference run, which makes the two runs comparable; its table above is that of the reference run. The flux is 5 to 12 % faster sequentially than in the reference run, the crossover still lies between 10,000 and 100,000 nodes, and the default is unchanged. The orchestrator cases on lahar domains, run again at the same time, stayed within 1.5 % of the reference run for forced sequential (`inner_seq`) under the sequential orchestrator; their tables below are those of the reference run.
 
 <a name="orchestrator"></a>
 ## `MultiDomainOrchestrator`
@@ -547,6 +552,8 @@ Les runs lancés depuis un IDE ne servent pas de référence : l'IDE peut brider
 
 Deux valeurs par défaut ont bougé après ce run, sur la foi de ses mesures : `CoefficientField` et le flux du lahar, toutes deux de 10 000 à 100 000 nœuds. Les diagnostics de site forcent leurs seuils et ne dépendent donc pas des défauts. Dans les cas de l'orchestrateur, aucun de ces deux sites ne se répartit, à l'une comme à l'autre valeur : aucune grille de ces scénarios n'atteint 10 000 nœuds, et aucun scénario n'utilise `CoefficientField`. Le mode `inner_default` ci-dessous décrit donc toujours les défauts actuels.
 
+Le flux du lahar a été mesuré à nouveau après [#228](https://github.com/biface/oxiflow/issues/228), sur le même hôte et depuis un terminal : voir [Flux du lahar](#lahar-flux-1).
+
 <a name="per-call-1"></a>
 ## Par appel : un graphique pour toutes les boucles
 
@@ -711,6 +718,7 @@ Défaut : **1 000 nœuds**. `lahar_multifield_source_dispatch` chronomètre un a
 
 Le diagnostic donne le même profil que les rangées de Langmuir, mais l'état synthétique est coûteux. Dans un run réel, un pas du scénario de validation (régime de Chézy) sur 1 000 nœuds dure environ 94 µs en séquentiel, flux compris, bien moins que les 105 µs que le diagnostic mesure pour la source seule. Sous l'orchestrateur, orchestrateur séquentiel, cette boucle à son défaut a rendu les pas 1,1 à 1,7 fois plus lents que forcée en séquentiel, de 1 000 à 4 000 nœuds par domaine. Aucun état de référence tiré de la littérature n'est encore disponible pour la mesurer : mesurez sur votre propre écoulement avant de vous fier au défaut.
 
+<a name="lahar-flux-1"></a>
 ### Flux du lahar
 
 Défaut : **100 000 nœuds** (10 000 avant ce run). `lahar_multifield_flux_dispatch` chronomètre un appel de `apply` de `ShallowLayerFlux` (deux évaluations de Rusanov par nœud, après reconstruction MinMod) sur le même écoulement synthétique.
@@ -719,13 +727,15 @@ Défaut : **100 000 nœuds** (10 000 avant ce run). `lahar_multifield_flux_dispa
 
 | Taille | Séquentiel | Parallèle | Parallèle / séquentiel |
 |---:|---:|---:|---:|
-| 100 | 4,15 µs | 28,6 µs | 6,87 |
-| 1 000 | 39,9 µs | 110 µs | 2,75 |
-| 10 000 | 392 µs | 454 µs | 1,16 |
-| 100 000 | 4,27 ms | 3,23 ms | 0,76 |
-| 1 000 000 | 66,8 ms | 57,2 ms | 0,86 |
+| 100 | 3,81 µs | 25 µs | 6,58 |
+| 1 000 | 35,2 µs | 100 µs | 2,85 |
+| 10 000 | 359 µs | 377 µs | 1,05 |
+| 100 000 | 4,03 ms | 2,77 ms | 0,69 |
+| 1 000 000 | 63,7 ms | 54,9 ms | 0,86 |
 
-Le parallèle est 1,16 fois plus lent à 10 000 nœuds et gagne à 100 000 (0,76). Chaque nœud lit et écrit plus de mémoire qu'il ne calcule, ce qui repousse la bascule bien au-delà de celle de la source.
+Le parallèle est 1,05 fois plus lent à 10 000 nœuds et gagne à 100 000 (0,69). Chaque nœud lit et écrit plus de mémoire qu'il ne calcule, ce qui repousse la bascule bien au-delà de celle de la source.
+
+**Mesuré à nouveau après [#228](https://github.com/biface/oxiflow/issues/228).** `apply` ne vérifie plus la condition de stabilité advective, passée aux intégrateurs explicites ; ce cas a donc été relancé sur le même hôte, depuis un terminal, par `cargo bench --bench oxiflow_parallel --all-features -- lahar`. Le diagnostic de la source du lahar, dont le code n'a pas changé, est revenu à moins de 1 % du run de référence, ce qui rend les deux runs comparables ; son tableau ci-dessus est celui du run de référence. Le flux est de 5 à 12 % plus rapide en séquentiel que dans le run de référence, la bascule reste entre 10 000 et 100 000 nœuds, et le défaut ne change pas. Les cas de l'orchestrateur sur des domaines lahar, relancés en même temps, sont restés à 1,5 % près du run de référence pour le séquentiel forcé (`inner_seq`) sous l'orchestrateur séquentiel ; leurs tableaux ci-dessous sont ceux du run de référence.
 
 <a name="orchestrator-1"></a>
 ## `MultiDomainOrchestrator`
