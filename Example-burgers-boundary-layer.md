@@ -5,7 +5,7 @@
 
 A viscous shock runs into a wall where the velocity is held at zero. It stops there and relaxes into a steady **boundary layer**, a thin region near the wall where the velocity falls from its outer value to zero, whose thickness is proportional to the viscosity. The example computes that layer with oxiflow for three Reynolds numbers and checks it against the exact steady profile.
 
-Source: `examples/burgers_boundary_layer.rs` in the repository, with its model in `rsc/models/viscous_burgers.rs`. Run it with `cargo run --example burgers_boundary_layer`; it exits with an error if a check exceeds its tolerance.
+Source: `examples/burgers_boundary_layer.rs` in the repository, with the scenario, the runs and the steady solution in `rsc/models/burgers_boundary_layer.rs` and its model in `rsc/models/viscous_burgers.rs`. Run it with `cargo run --example burgers_boundary_layer`; it exits with an error if a check exceeds its tolerance. `examples/burgers_boundary_layer_plot.rs` and `examples/burgers_boundary_layer_simul.rs` replay the same runs and draw the figures and the animation of the last section, `cargo run --release --example burgers_boundary_layer_plot` and `cargo run --release --example burgers_boundary_layer_simul`.
 
 Every number on this page, the parameters of the model as well as the results, comes from that example as it is coded in oxiflow: the parameters from its source and from the model file, the results from its output. The curves of the diagram are drawn from the exact solutions the example uses.
 
@@ -96,11 +96,23 @@ The example compares the state at $t$ = 2.4 with the exact steady profile, over 
 | 100 | 0.01 | $2.35 \cdot 10^{-3}$ | $5 \cdot 10^{-3}$ | 0.05268 | 0.05293 | $4.9 \cdot 10^{-3}$ | $10^{-2}$ |
 | 200 | 0.005 | $9.59 \cdot 10^{-3}$ | $2 \cdot 10^{-2}$ | 0.02605 | 0.02647 | $1.56 \cdot 10^{-2}$ | $3 \cdot 10^{-2}$ |
 
+![The steady boundary layers at t = 2.4 for Re = 50, 100 and 200, velocity against the distance from the wall, the exact profiles as lines, RK4 as dots and the exact 99 % thicknesses dashed](burgers_boundary_layer_profiles.svg)
+
+The velocity rises from zero at the wall to the outer value, and the dots of RK4 lie on the exact profiles. Each time $\text{Re}$ doubles, the layer becomes half as thick: the dashed 99 % thicknesses fall at 0.106, 0.053 and 0.026, and the steepest layer, at $\text{Re}$ = 200, spans only about ten nodes.
+
 **The layer is steady.** The largest change between the states saved at $t$ = 2.1 and 2.4 is $2.1 \cdot 10^{-8}$ for $\text{Re}$ = 50 and zero for the other two, four orders of magnitude below the profile error: what is compared is indeed the steady state.
 
 **Where the errors come from.** They are spatial: both converge at second order, as measured on 201, 401 and 801 nodes. They grow with $\text{Re}$ because the layer spans fewer nodes, and they depend only on $\Delta x / \nu$: $\text{Re}$ = 50 on 201 nodes gives the same errors as $\text{Re}$ = 100 on 401 nodes, since the exact profile depends on $x$ only through $(1 - x) / \nu$.
 
+![The three layers against (1 − x) / ν, every node, on the curve tanh of half that variable](burgers_boundary_layer_collapse.svg)
+
+Drawn against $(1 - x) / \nu$, the three layers are one curve, $`\tanh\left((1 - x) / (2 \cdot \nu)\right)`$, since $A$ = 1 to double precision. In that variable the nodes are $\Delta x / \nu$ apart, 0.125, 0.25 and 0.5: at $\text{Re}$ = 200 the dots are four times sparser, and they are the only ones whose departure from the curve can be seen, around $(1 - x) / \nu$ = 2, where the profile bends most.
+
 The reference chart produced by `viscous_burgers_plot` shows a different experiment, the travelling shock alone on a domain with no wall and another viscosity; it is not used here.
+
+![Animation: the viscous shocks of Re = 50, 100 and 200 running into the wall and relaxing to their boundary layers, from t = 0 to 2.4](burgers_boundary_layer_simul.svg)
+
+The animation replays the three runs, saved 100 times up to $t$ = 2.4. The shocks, wider at lower $\text{Re}$, move towards the wall at speed 1/2 and reach it at $t$ = 0.8; the wall stops them, and each settles into its boundary layer well before $t$ = 1.2. The time bar marks the frame on display. It plays on the wiki and in a web browser; a viewer that does not play SVG animations shows the first frame.
 
 ## Where to go next
 
@@ -117,7 +129,7 @@ The reference chart produced by `viscous_burgers_plot` shows a different experim
 
 Un choc visqueux vient frapper une paroi où la vitesse est tenue à zéro. Il s'y arrête et se relaxe en une **couche limite** stationnaire, une mince région près de la paroi où la vitesse passe de sa valeur extérieure à zéro, d'épaisseur proportionnelle à la viscosité. L'exemple calcule cette couche avec oxiflow pour trois nombres de Reynolds et la compare au profil stationnaire exact.
 
-Source : `examples/burgers_boundary_layer.rs` dans le dépôt, son modèle dans `rsc/models/viscous_burgers.rs`. Il se lance par `cargo run --example burgers_boundary_layer` et se termine en erreur si une vérification dépasse sa tolérance.
+Source : `examples/burgers_boundary_layer.rs` dans le dépôt, le scénario, les calculs et la solution stationnaire dans `rsc/models/burgers_boundary_layer.rs`, son modèle dans `rsc/models/viscous_burgers.rs`. Il se lance par `cargo run --example burgers_boundary_layer` et se termine en erreur si une vérification dépasse sa tolérance. `examples/burgers_boundary_layer_plot.rs` et `examples/burgers_boundary_layer_simul.rs` rejouent les mêmes calculs et tracent les figures et l'animation de la dernière section, `cargo run --release --example burgers_boundary_layer_plot` et `cargo run --release --example burgers_boundary_layer_simul`.
 
 Toutes les valeurs chiffrées de cette page, paramètres du modèle comme résultats, viennent de cet exemple tel qu'il est codé dans oxiflow : les paramètres de sa source et du fichier du modèle, les résultats de sa sortie. Les courbes du schéma sont tracées à partir des solutions exactes qu'utilise l'exemple.
 
@@ -208,11 +220,23 @@ L'exemple compare l'état à $t$ = 2,4 au profil stationnaire exact, sur toute l
 | 100 | 0,01 | $2{,}35 \cdot 10^{-3}$ | $5 \cdot 10^{-3}$ | 0,05268 | 0,05293 | $4{,}9 \cdot 10^{-3}$ | $10^{-2}$ |
 | 200 | 0,005 | $9{,}59 \cdot 10^{-3}$ | $2 \cdot 10^{-2}$ | 0,02605 | 0,02647 | $1{,}56 \cdot 10^{-2}$ | $3 \cdot 10^{-2}$ |
 
+![Les couches limites stationnaires à t = 2,4 pour Re = 50, 100 et 200, vitesse en fonction de la distance à la paroi, les profils exacts en traits, RK4 en points et les épaisseurs à 99 % exactes en pointillés](burgers_boundary_layer_profiles.svg)
+
+La vitesse monte de zéro à la paroi jusqu'à sa valeur extérieure, et les points de RK4 tombent sur les profils exacts. Chaque fois que $\text{Re}$ double, la couche devient deux fois plus mince : les épaisseurs à 99 % en pointillés tombent à 0,106, 0,053 et 0,026, et la couche la plus raide, à $\text{Re}$ = 200, ne couvre qu'une dizaine de nœuds.
+
 **La couche est stationnaire.** La plus grande variation entre les états sauvegardés à $t$ = 2,1 et 2,4 vaut $2{,}1 \cdot 10^{-8}$ pour $\text{Re}$ = 50 et zéro pour les deux autres, quatre ordres de grandeur sous l'écart de profil : c'est bien l'état stationnaire qui est comparé.
 
 **D'où viennent les écarts.** Ils sont spatiaux : les deux convergent à l'ordre 2, mesuré sur 201, 401 et 801 nœuds. Ils croissent avec $\text{Re}$ parce que la couche couvre moins de nœuds, et ne dépendent que de $\Delta x / \nu$ : $\text{Re}$ = 50 sur 201 nœuds donne les mêmes écarts que $\text{Re}$ = 100 sur 401 nœuds, puisque le profil exact ne dépend de $x$ qu'à travers $(1 - x) / \nu$.
 
+![Les trois couches en fonction de (1 − x) / ν, tous les nœuds, sur la courbe tanh de la moitié de cette variable](burgers_boundary_layer_collapse.svg)
+
+Tracées en fonction de $(1 - x) / \nu$, les trois couches ne forment qu'une courbe, $`\tanh\left((1 - x) / (2 \cdot \nu)\right)`$, puisque $A$ = 1 à la précision double. Dans cette variable, les nœuds sont espacés de $\Delta x / \nu$, soit 0,125, 0,25 et 0,5 : à $\text{Re}$ = 200, les points sont quatre fois plus espacés, et ce sont les seuls dont l'écart à la courbe se voit, vers $(1 - x) / \nu$ = 2, là où le profil se courbe le plus.
+
 Le graphique de référence produit par `viscous_burgers_plot` montre une autre expérience, le choc mobile seul, sur un domaine sans paroi et avec une autre viscosité ; il n'est pas repris ici.
+
+![Animation : les chocs visqueux de Re = 50, 100 et 200 qui atteignent la paroi et se relaxent en couches limites, de t = 0 à 2,4](burgers_boundary_layer_simul.svg)
+
+L'animation rejoue les trois calculs, sauvegardés 100 fois jusqu'à $t$ = 2,4. Les chocs, plus larges quand $\text{Re}$ est plus faible, avancent vers la paroi à la vitesse 1/2 et l'atteignent à $t$ = 0,8 ; la paroi les arrête, et chacun s'établit en couche limite bien avant $t$ = 1,2. La barre de temps indique l'image affichée. Elle se joue sur le wiki et dans un navigateur ; une visionneuse qui ne joue pas les animations SVG affiche la première image.
 
 ## Pour aller plus loin
 
