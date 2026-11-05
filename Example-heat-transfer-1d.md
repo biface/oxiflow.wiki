@@ -5,7 +5,7 @@
 
 Heat conduction in a steel bar 10 cm long, in physical units, with both ends held at fixed temperatures. Two cases are computed with oxiflow and compared with exact solutions: a homogeneous bar cooling down, and a bar whose conductivity varies along its length, brought to its steady state.
 
-Source: `examples/heat_transfer_1d.rs` in the repository, with the graded conductivity in `rsc/models/graded_conductivity.rs`. Run it with `cargo run --example heat_transfer_1d`; it exits with an error if a check exceeds its tolerance.
+Source: `examples/heat_transfer_1d.rs` in the repository, with the model, the two runs and their exact solutions in `rsc/models/heat_transfer_1d.rs` and the graded conductivity in `rsc/models/graded_conductivity.rs`. Run it with `cargo run --example heat_transfer_1d`; it exits with an error if a check exceeds its tolerance. `examples/heat_transfer_1d_plot.rs` replays the same runs and draws the figures of the last section, `cargo run --release --example heat_transfer_1d_plot`.
 
 Every number on this page, the parameters of the model as well as the results, comes from that example as it is coded in oxiflow: the parameters from its source, the results from its output.
 
@@ -63,7 +63,7 @@ T(x) = 100 - 80 \cdot \frac{\ln(1 + x / L)}{\ln 2}
 
 | Part | In the example | Role |
 |---|---|---|
-| Model | `HeatConduction1D`, defined in the example | returns $`(\lambda \cdot T'' + \lambda' \cdot T') / (\rho \cdot c_p)`$ at every node |
+| Model | `HeatConduction1D`, defined in `rsc/models/heat_transfer_1d.rs` | returns $`(\lambda \cdot T'' + \lambda' \cdot T') / (\rho \cdot c_p)`$ at every node |
 | Mesh | `UniformGrid1D::new(101, 0.0, 0.1)` | the 101 nodes |
 | Boundary conditions | two `Dirichlet::constant`, on `BoundaryRegion::Face` with `FaceSide::Lower` and `Upper` | hold the two ends |
 | Domain and scenario | `Domain::new("bar", …).with_boundary_conditions(…)`, then `Scenario::multi` | one domain with its conditions |
@@ -100,6 +100,10 @@ The error is the largest difference over the nodes between the computed and the 
 
 At 10 s, Crank–Nicolson still carries the oscillations of the initial jump and its error is more than ten times BDF2's; from 30 s on, both are within the tolerance. At later times the remaining error is that of the spatial discretisation, which does not depend on the integrator.
 
+![Case (a): temperature along the bar at 10, 30, 60 and 120 s, the Fourier series as lines and BDF2 as dots, and the initial state in grey](heat_transfer_1d_cooling.svg)
+
+The BDF2 dots lie on the Fourier curves at every time drawn: the largest error, $2.0 \cdot 10^{-2}$ °C at 10 s, is far below what the figure can show, and the profile flattens towards the 20 °C of the ends as the slowest mode fades. Crank–Nicolson is not drawn: its error at 10 s, 0.28 °C, would not be visible at this scale either; its undershoot after the first step is described in [The numerical problem](#the-numerical-problem).
+
 **Case (b)**, Backward Euler with steps of 50 s, compared with the steady profile; checked at 3000 s with a tolerance of $5 \cdot 10^{-4}$ °C:
 
 | Time | Error |
@@ -109,6 +113,10 @@ At 10 s, Crank–Nicolson still carries the oscillations of the initial jump and
 | 1500 s and later | $6.1 \cdot 10^{-5}$ °C |
 
 The error falls as the transient dies out. It passes through a minimum around 1000 s, where the remaining transient happens to offset part of the spatial error, then settles at $6.1 \cdot 10^{-5}$ °C, the error of the discretisation itself: the computed solution has reached the steady state of the discrete equations.
+
+![Case (b): temperature along the graded bar at 50, 100, 150 and 200 s, the state at 3000 s as dots on the exact steady profile, and dashed, the straight steady profile of a homogeneous bar](heat_transfer_1d_graded.svg)
+
+The bar warms from its hot end, and by 200 s its profile is already close to the steady one, which the dots at 3000 s follow. The dashed straight line is the steady profile of a homogeneous bar between the same temperatures; it is also what the model would converge to without the $`\lambda' \cdot T'`$ term, since $`\lambda \cdot T'' = 0`$ makes the profile straight. The two formulas differ by up to 6.9 °C, near $x$ = 44 mm: this is the effect of the graded conductivity.
 
 Both cases converge at second order in space: measured on 51, 101 and 201 nodes, halving $\Delta x$ divides the late-time error by four.
 
@@ -127,7 +135,7 @@ Both cases converge at second order in space: measured on 51, 101 and 201 nodes,
 
 Conduction de la chaleur dans une barre d'acier de 10 cm, en unités physiques, ses deux extrémités étant tenues à des températures fixes. Deux cas sont calculés avec oxiflow et comparés à des solutions exactes : une barre homogène qui refroidit, et une barre dont la conductivité varie le long de sa longueur, menée à son état stationnaire.
 
-Source : `examples/heat_transfer_1d.rs` dans le dépôt, la conductivité variable dans `rsc/models/graded_conductivity.rs`. Il se lance par `cargo run --example heat_transfer_1d` et se termine en erreur si une vérification dépasse sa tolérance.
+Source : `examples/heat_transfer_1d.rs` dans le dépôt, le modèle, les deux calculs et leurs solutions exactes dans `rsc/models/heat_transfer_1d.rs`, la conductivité variable dans `rsc/models/graded_conductivity.rs`. Il se lance par `cargo run --example heat_transfer_1d` et se termine en erreur si une vérification dépasse sa tolérance. `examples/heat_transfer_1d_plot.rs` rejoue les mêmes calculs et trace les figures de la dernière section, `cargo run --release --example heat_transfer_1d_plot`.
 
 Toutes les valeurs chiffrées de cette page, paramètres du modèle comme résultats, viennent de cet exemple tel qu'il est codé dans oxiflow : les paramètres de sa source, les résultats de sa sortie.
 
@@ -185,7 +193,7 @@ T(x) = 100 - 80 \cdot \frac{\ln(1 + x / L)}{\ln 2}
 
 | Partie | Dans l'exemple | Rôle |
 |---|---|---|
-| Modèle | `HeatConduction1D`, défini dans l'exemple | renvoie $`(\lambda \cdot T'' + \lambda' \cdot T') / (\rho \cdot c_p)`$ en chaque nœud |
+| Modèle | `HeatConduction1D`, défini dans `rsc/models/heat_transfer_1d.rs` | renvoie $`(\lambda \cdot T'' + \lambda' \cdot T') / (\rho \cdot c_p)`$ en chaque nœud |
 | Maillage | `UniformGrid1D::new(101, 0.0, 0.1)` | les 101 nœuds |
 | Conditions aux limites | deux `Dirichlet::constant`, sur `BoundaryRegion::Face` avec `FaceSide::Lower` et `Upper` | tiennent les deux extrémités |
 | Domaine et scénario | `Domain::new("bar", …).with_boundary_conditions(…)`, puis `Scenario::multi` | un domaine avec ses conditions |
@@ -222,6 +230,10 @@ L'écart est la plus grande différence, sur les nœuds, entre la température c
 
 À 10 s, Crank–Nicolson porte encore les oscillations du saut initial et son écart dépasse dix fois celui de BDF2 ; à partir de 30 s, les deux sont dans la tolérance. Aux instants suivants, l'écart restant est celui de la discrétisation en espace, qui ne dépend pas de l'intégrateur.
 
+![Cas (a) : température le long de la barre à 10, 30, 60 et 120 s, la série de Fourier en traits et BDF2 en points, l'état initial en gris](heat_transfer_1d_cooling.svg)
+
+Les points de BDF2 tombent sur les courbes de Fourier à chaque instant tracé : le plus grand écart, $2{,}0 \cdot 10^{-2}$ °C à 10 s, est bien en deçà de ce que la figure peut montrer, et le profil s'aplatit vers les 20 °C des extrémités à mesure que le mode le plus lent s'éteint. Crank–Nicolson n'est pas tracé : son écart à 10 s, 0,28 °C, ne serait pas visible non plus à cette échelle ; son dépassement après le premier pas est décrit dans [Le problème numérique](#le-problème-numérique).
+
 **Cas (b)**, Euler implicite à pas de 50 s, comparé au profil stationnaire ; vérifié à 3000 s avec une tolérance de $5 \cdot 10^{-4}$ °C :
 
 | Instant | Écart |
@@ -231,6 +243,10 @@ L'écart est la plus grande différence, sur les nœuds, entre la température c
 | 1500 s et au-delà | $6{,}1 \cdot 10^{-5}$ °C |
 
 L'écart diminue à mesure que le transitoire s'éteint. Il passe par un minimum vers 1000 s, où le transitoire restant compense par hasard une partie de l'écart spatial, puis se stabilise à $6{,}1 \cdot 10^{-5}$ °C, l'écart de la discrétisation elle-même : la solution calculée a atteint l'état stationnaire des équations discrètes.
+
+![Cas (b) : température le long de la barre à conductivité variable à 50, 100, 150 et 200 s, l'état à 3000 s en points sur le profil stationnaire exact et, en pointillés, le profil stationnaire rectiligne d'une barre homogène](heat_transfer_1d_graded.svg)
+
+La barre se réchauffe depuis son extrémité chaude, et dès 200 s son profil est proche du profil stationnaire, que suivent les points à 3000 s. La droite en pointillés est le profil stationnaire d'une barre homogène entre les mêmes températures ; c'est aussi celui vers lequel convergerait le modèle sans le terme $`\lambda' \cdot T'`$, puisque $`\lambda \cdot T'' = 0`$ rend le profil rectiligne. Les deux formules diffèrent d'au plus 6,9 °C, vers $x$ = 44 mm : c'est l'effet de la conductivité variable.
 
 Les deux cas convergent à l'ordre 2 en espace : mesuré sur 51, 101 et 201 nœuds, diviser $\Delta x$ par deux divise l'écart final par quatre.
 
