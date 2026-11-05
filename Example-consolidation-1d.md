@@ -5,7 +5,7 @@
 
 A saturated clay layer is loaded suddenly. At first the water in its pores carries the whole load, as an excess pressure; that pressure then dissipates over years as the water drains out, and the clay settles. The example follows this **consolidation** in physical units with oxiflow and checks it against Terzaghi's series solution, both the pressure profiles and the average degree of consolidation.
 
-Source: `examples/consolidation_1d.rs` in the repository; the model is defined in that file. Run it with `cargo run --example consolidation_1d`; it exits with an error if a check exceeds its tolerance.
+Source: `examples/consolidation_1d.rs` in the repository, with the model, the run and Terzaghi's series in `rsc/models/consolidation_1d.rs`. Run it with `cargo run --example consolidation_1d`; it exits with an error if a check exceeds its tolerance. `examples/consolidation_1d_plot.rs` replays the same run and draws the figures of the last section, `cargo run --release --example consolidation_1d_plot`.
 
 Every number on this page, the parameters of the model as well as the results, comes from that example as it is coded in oxiflow: the parameters from its source, the results from its output. The pressure profiles of the diagram are drawn from the series solution the example uses.
 
@@ -66,7 +66,7 @@ Both series are infinite; the example stops each one when a bound on everything 
 
 | Part | In the example | Role |
 |---|---|---|
-| Model | `Consolidation1D`, defined in the example | returns $`c_v \cdot u''`$ at every node; its initial state is 100 kPa |
+| Model | `Consolidation1D`, defined in `rsc/models/consolidation_1d.rs` | returns $`c_v \cdot u''`$ at every node; its initial state is 100 kPa |
 | Mesh | a `UniformGrid1D` of 101 nodes over 4 m | the nodes |
 | Boundary conditions | two `Dirichlet::constant(…, 0.0)`, on the lower and upper faces | the drained faces |
 | Domain and scenario | `Domain::new("clay", …).with_boundary_conditions(…)`, then `Scenario::multi` | one domain with its conditions |
@@ -100,6 +100,10 @@ flowchart TD
 
 At early times the profile error is dominated by the discontinuity at the faces, which the grid cannot represent; at $`T_v`$ = 0.05 it is reported, not checked. It then falls steadily, and it converges at second order in space (measured on 51, 101 and 201 nodes at $`T_v`$ = 0.1 and 0.5).
 
+![Isochrones: excess pore pressure across the 4 m layer at Tv = 0.05, 0.1, 0.2, 0.5 and 1, depth downwards, Terzaghi's series as lines and BDF2 as dots, the initial state in grey and the mid-plane dashed](consolidation_1d_isochrones.svg)
+
+The BDF2 dots lie on the series at every time factor drawn. Each isochrone is symmetric about the dashed mid-plane and crosses it vertically: the pressure gradient, hence the flow of water, is zero there, which is why the upper half of the run also describes a 2 m layer on an impermeable base. The pressure falls first near the drained faces, where the isochrone at $`T_v`$ = 0.05 is still steep, and the mid-plane, farthest from the drains, is the last to lose its pressure: about a tenth of the load remains there after four years.
+
 **Average degree of consolidation**, computed by the trapezoidal rule over the layer; tolerance $10^{-4}$:
 
 | $`T_v`$ | Computed | Series | Error |
@@ -111,6 +115,10 @@ At early times the profile error is dominated by the discontinuity at the faces,
 | 1 | 0.931258 | 0.931260 | $1.9 \cdot 10^{-6}$ |
 
 The degree of consolidation is an average, so it is accurate even at $`T_v`$ = 0.05, where the profile itself is not yet: the error at the faces is local and largely cancels in the mean. Half the settlement is reached at about $`T_v`$ = 0.2, that is 0.8 years, and 93 % after four years.
+
+![Average degree of consolidation U against the time factor Tv on a logarithmic axis, U downwards, Terzaghi's series as a line and the computed values as dots](consolidation_1d_degree.svg)
+
+The figure follows the soil-mechanics convention: $`T_v`$ on a logarithmic axis and $U$ increasing downwards. The dots come from the same run saved at every step, $`T_v`$ every 0.005. They lie on the series except at the first step, where the dot sits visibly above the curve: one step after the load, the computed mean still bears the jump at the faces. That gap closes within a few steps, and from $`T_v`$ = 0.05 the error is that of the table.
 
 ## Where to go next
 
@@ -127,7 +135,7 @@ The degree of consolidation is an average, so it is accurate even at $`T_v`$ = 0
 
 Une couche d'argile saturée est chargée brusquement. L'eau de ses pores porte d'abord toute la charge, sous forme de surpression ; cette pression se dissipe ensuite pendant des années à mesure que l'eau s'évacue, et l'argile se tasse. L'exemple suit cette **consolidation** en unités physiques avec oxiflow et la compare à la solution en série de Terzaghi, pour les profils de pression comme pour le degré moyen de consolidation.
 
-Source : `examples/consolidation_1d.rs` dans le dépôt ; le modèle est défini dans ce fichier. Il se lance par `cargo run --example consolidation_1d` et se termine en erreur si une vérification dépasse sa tolérance.
+Source : `examples/consolidation_1d.rs` dans le dépôt, le modèle, le calcul et les séries de Terzaghi dans `rsc/models/consolidation_1d.rs`. Il se lance par `cargo run --example consolidation_1d` et se termine en erreur si une vérification dépasse sa tolérance. `examples/consolidation_1d_plot.rs` rejoue le même calcul et trace les figures de la dernière section, `cargo run --release --example consolidation_1d_plot`.
 
 Toutes les valeurs chiffrées de cette page, paramètres du modèle comme résultats, viennent de cet exemple tel qu'il est codé dans oxiflow : les paramètres de sa source, les résultats de sa sortie. Les profils de pression du schéma sont tracés à partir de la solution en série qu'utilise l'exemple.
 
@@ -188,7 +196,7 @@ Les deux séries sont infinies ; l'exemple arrête chacune quand une borne de to
 
 | Partie | Dans l'exemple | Rôle |
 |---|---|---|
-| Modèle | `Consolidation1D`, défini dans l'exemple | renvoie $`c_v \cdot u''`$ en chaque nœud ; son état initial vaut 100 kPa |
+| Modèle | `Consolidation1D`, défini dans `rsc/models/consolidation_1d.rs` | renvoie $`c_v \cdot u''`$ en chaque nœud ; son état initial vaut 100 kPa |
 | Maillage | une `UniformGrid1D` de 101 nœuds sur 4 m | les nœuds |
 | Conditions aux limites | deux `Dirichlet::constant(…, 0.0)`, sur les faces inférieure et supérieure | les faces drainées |
 | Domaine et scénario | `Domain::new("clay", …).with_boundary_conditions(…)`, puis `Scenario::multi` | un domaine avec ses conditions |
@@ -222,6 +230,10 @@ flowchart TD
 
 Aux premiers instants, l'écart de profil est dominé par la discontinuité aux faces, que la grille ne peut pas représenter ; à $`T_v`$ = 0,05, il est rapporté, pas vérifié. Il diminue ensuite régulièrement, et converge à l'ordre 2 en espace (mesuré sur 51, 101 et 201 nœuds à $`T_v`$ = 0,1 et 0,5).
 
+![Isochrones : surpression interstitielle dans la couche de 4 m à Tv = 0,05, 0,1, 0,2, 0,5 et 1, profondeur vers le bas, la série de Terzaghi en traits et BDF2 en points, l'état initial en gris et le plan médian en pointillés](consolidation_1d_isochrones.svg)
+
+Les points de BDF2 tombent sur la série à chaque facteur temps tracé. Chaque isochrone est symétrique par rapport au plan médian en pointillés et le traverse verticalement : le gradient de pression, donc l'écoulement de l'eau, y est nul, et c'est pourquoi la moitié supérieure du calcul décrit aussi une couche de 2 m sur base imperméable. La pression baisse d'abord près des faces drainées, où l'isochrone à $`T_v`$ = 0,05 est encore raide, et le plan médian, le plus éloigné des drains, est le dernier à perdre sa pression : il y reste environ un dixième de la charge au bout de quatre ans.
+
 **Degré moyen de consolidation**, calculé par la méthode des trapèzes sur la couche ; tolérance $10^{-4}$ :
 
 | $`T_v`$ | Calculé | Série | Écart |
@@ -233,6 +245,10 @@ Aux premiers instants, l'écart de profil est dominé par la discontinuité aux 
 | 1 | 0,931258 | 0,931260 | $1{,}9 \cdot 10^{-6}$ |
 
 Le degré de consolidation est une moyenne : il est précis dès $`T_v`$ = 0,05, quand le profil lui-même ne l'est pas encore, car l'écart aux faces est local et se compense en grande partie dans la moyenne. La moitié du tassement est atteinte vers $`T_v`$ = 0,2, soit 0,8 an, et 93 % au bout de quatre ans.
+
+![Degré moyen de consolidation U en fonction du facteur temps Tv sur un axe logarithmique, U vers le bas, la série de Terzaghi en trait et les valeurs calculées en points](consolidation_1d_degree.svg)
+
+La figure suit la convention de la mécanique des sols : $`T_v`$ sur un axe logarithmique et $U$ croissant vers le bas. Les points viennent du même calcul sauvegardé à chaque pas, $`T_v`$ tous les 0,005. Ils tombent sur la série, sauf au premier pas, où le point est nettement au-dessus de la courbe : un pas après la mise en charge, la moyenne calculée porte encore le saut aux faces. Cet écart se résorbe en quelques pas, et à partir de $`T_v`$ = 0,05 l'écart est celui du tableau.
 
 ## Pour aller plus loin
 
