@@ -5,7 +5,7 @@
 
 A uniform magnetic field is switched on next to the flat surface of a thick metal plate that held no field before. The field does not enter the metal at once: it creeps in, over a depth that grows like the square root of time. The example follows this diffusion in copper and in aluminium, in physical units, with oxiflow, and checks it against the exact solution and against the scaling of the penetration depth.
 
-Source: `examples/magnetic_diffusion_1d.rs` in the repository; the model is defined in that file. Run it with `cargo run --example magnetic_diffusion_1d`; it exits with an error if a check exceeds its tolerance.
+Source: `examples/magnetic_diffusion_1d.rs` in the repository, with the model, the runs and the exact solution in `rsc/models/magnetic_diffusion_1d.rs`. Run it with `cargo run --example magnetic_diffusion_1d`; it exits with an error if a check exceeds its tolerance. `examples/magnetic_diffusion_1d_plot.rs` and `examples/magnetic_diffusion_1d_simul.rs` replay the same runs and draw the figures and the animation of the last section, `cargo run --release --example magnetic_diffusion_1d_plot` and `cargo run --release --example magnetic_diffusion_1d_simul`.
 
 Every number on this page, the parameters of the model as well as the results, comes from that example as it is coded in oxiflow: the parameters from its source, the results from its output. The profiles of the diagram are drawn from the exact solution the example uses.
 
@@ -90,7 +90,7 @@ Here $`\eta \cdot \Delta t / \Delta x^2`$ is about 2.1 in copper and 3.4 in alum
 
 | Part | In the example | Role |
 |---|---|---|
-| Model | `MagneticDiffusion1D`, defined in the example, one instance per metal | returns $\eta \cdot B''$ at every node; its initial state is 0 |
+| Model | `MagneticDiffusion1D`, defined in `rsc/models/magnetic_diffusion_1d.rs`, one instance per metal | returns $\eta \cdot B''$ at every node; its initial state is 0 |
 | Mesh | a `UniformGrid1D` of 121 nodes over 3 cm | the nodes |
 | Boundary conditions | `Dirichlet::constant(…, 0.1)` on the lower face (the surface), `Dirichlet::constant(…, 0.0)` on the upper face | the applied field and the field-free far face |
 | Domain and scenario | `Domain::new(…).with_boundary_conditions(…)`, then `Scenario::multi` | one domain with its conditions |
@@ -127,6 +127,30 @@ The profile error halves each time $t$ doubles: it comes mostly from the jump at
 
 The ratio of the depths in aluminium and copper, reported without being checked, is 1.2579 at 0.25 ms and 1.2575 at 0.5 and 1 ms, for an expected $`\sqrt{\sigma_{Cu} / \sigma_{Al}}`$ = 1.2573.
 
+![The field in the plate at 0.25, 0.5 and 1 ms, copper on the left and aluminium on the right, the exact solution as lines and BDF2 as dots](magnetic_diffusion_1d_profiles.svg)
+
+The BDF2 dots lie on $`B_0 \cdot \text{erfc}`$ at the three times and in both metals. In each panel the profile keeps its shape and widens with $\sqrt{t}$, and at the same time the field reaches deeper into aluminium than into copper: aluminium conducts less, so the currents that oppose the field are weaker.
+
+![Half-field depth against the square root of eta times t, copper and aluminium measured every five steps, on the line of slope 0.9539](magnetic_diffusion_1d_depth.svg)
+
+The depth $`\delta_{1/2}`$, measured on the computed field every five steps of runs saved at every step, is drawn against $\sqrt{\eta \cdot t}$. The points of both metals fall on one line through the origin, of slope $`2 \cdot \text{erfc}^{-1}(1/2)`$ = 0.9539: plotted this way, copper and aluminium are the same problem, and the conductivity only sets where along the line each metal is at a given time.
+
+**The induced current.** The field enters against the currents it induces. In this geometry they flow parallel to the surface and perpendicular to the field, and Ampère's law gives their density $J$, in A/m², from the slope of the field: $`\mu_0 \cdot J = - \partial B / \partial x`$, with $`\mu_0`$ the vacuum permeability. Differentiating the exact solution,
+
+```math
+J(x, t) = \frac{B_0}{\mu_0 \cdot \sqrt{\pi \cdot \eta \cdot t}} \cdot e^{-x^2 / (4 \cdot \eta \cdot t)}
+```
+
+a bell curve centred on the surface. Its integral over the depth is $`B_0 / \mu_0`$ at every time: the total current per metre of surface stays the same, and spreads deeper as it weakens.
+
+![Induced current density at 0.25, 0.5 and 1 ms, copper on the left and aluminium on the right, the exact bell curve as lines and the centred difference of the BDF2 field as dots](magnetic_diffusion_1d_current.svg)
+
+The dots are the centred difference of the computed field at the interior nodes, so the first one stands at $\Delta x$ = 0.25 mm under the surface; they follow the bell curves. The current is strongest just under the surface, about 25 A/mm² in copper at 0.25 ms, and its peak falls with $1 / \sqrt{t}$ as the current spreads; in aluminium it starts lower and spreads faster.
+
+![Animation: the field entering copper and aluminium from 0 to 1 ms, one frame per step](magnetic_diffusion_1d_simul.svg)
+
+The animation replays both runs at every step, from the plate without field to 1 ms, on the same axes: the aluminium curve stays ahead of the copper one throughout, by the same factor of about 1.26 in depth. It plays on the wiki and in a web browser; a viewer that does not play SVG animations shows the first frame.
+
 ## Where to go next
 
 - [Physical domains and equations](Physical-equations#resistive-magnetic-diffusion) — magnetic diffusion among the other domains
@@ -142,7 +166,7 @@ The ratio of the depths in aluminium and copper, reported without being checked,
 
 Un champ magnétique uniforme est établi près de la surface plane d'une plaque métallique épaisse qui ne contenait aucun champ. Le champ n'entre pas d'un coup dans le métal : il y pénètre progressivement, sur une profondeur qui croît comme la racine carrée du temps. L'exemple suit cette diffusion dans le cuivre et dans l'aluminium, en unités physiques, avec oxiflow, et la compare à la solution exacte et à la loi d'échelle de la profondeur de pénétration.
 
-Source : `examples/magnetic_diffusion_1d.rs` dans le dépôt ; le modèle est défini dans ce fichier. Il se lance par `cargo run --example magnetic_diffusion_1d` et se termine en erreur si une vérification dépasse sa tolérance.
+Source : `examples/magnetic_diffusion_1d.rs` dans le dépôt, le modèle, les calculs et la solution exacte dans `rsc/models/magnetic_diffusion_1d.rs`. Il se lance par `cargo run --example magnetic_diffusion_1d` et se termine en erreur si une vérification dépasse sa tolérance. `examples/magnetic_diffusion_1d_plot.rs` et `examples/magnetic_diffusion_1d_simul.rs` rejouent les mêmes calculs et tracent les figures et l'animation de la dernière section, `cargo run --release --example magnetic_diffusion_1d_plot` et `cargo run --release --example magnetic_diffusion_1d_simul`.
 
 Toutes les valeurs chiffrées de cette page, paramètres du modèle comme résultats, viennent de cet exemple tel qu'il est codé dans oxiflow : les paramètres de sa source, les résultats de sa sortie. Les profils du schéma sont tracés à partir de la solution exacte qu'utilise l'exemple.
 
@@ -227,7 +251,7 @@ Ici, $`\eta \cdot \Delta t / \Delta x^2`$ vaut environ 2,1 dans le cuivre et 3,4
 
 | Partie | Dans l'exemple | Rôle |
 |---|---|---|
-| Modèle | `MagneticDiffusion1D`, défini dans l'exemple, une instance par métal | renvoie $\eta \cdot B''$ en chaque nœud ; son état initial est nul |
+| Modèle | `MagneticDiffusion1D`, défini dans `rsc/models/magnetic_diffusion_1d.rs`, une instance par métal | renvoie $\eta \cdot B''$ en chaque nœud ; son état initial est nul |
 | Maillage | une `UniformGrid1D` de 121 nœuds sur 3 cm | les nœuds |
 | Conditions aux limites | `Dirichlet::constant(…, 0.1)` sur la face inférieure (la surface), `Dirichlet::constant(…, 0.0)` sur la face supérieure | le champ appliqué et la face opposée sans champ |
 | Domaine et scénario | `Domain::new(…).with_boundary_conditions(…)`, puis `Scenario::multi` | un domaine avec ses conditions |
@@ -263,6 +287,30 @@ Vérifié à 0,25, 0,5 et 1 ms. L'écart de profil est la plus grande différenc
 L'écart de profil est divisé par deux chaque fois que $t$ double : il vient surtout du saut à la surface, qui s'estompe à mesure que le profil du champ s'élargit sur davantage de nœuds. Il converge à l'ordre 2 en espace (mesuré sur 61, 121 et 241 nœuds, aluminium, à 0,25 ms). Le rapport de profondeur est le même à chaque instant et dans les deux métaux à $3{,}5 \cdot 10^{-4}$ près, ce qui confirme la croissance en $\sqrt{t}$ et la dépendance à la conductivité par $\eta$ seule.
 
 Le rapport des profondeurs dans l'aluminium et dans le cuivre, rapporté sans être vérifié, vaut 1,2579 à 0,25 ms et 1,2575 à 0,5 et 1 ms, pour une valeur attendue $`\sqrt{\sigma_{Cu} / \sigma_{Al}}`$ = 1,2573.
+
+![Le champ dans la plaque à 0,25, 0,5 et 1 ms, le cuivre à gauche et l'aluminium à droite, la solution exacte en traits et BDF2 en points](magnetic_diffusion_1d_profiles.svg)
+
+Les points de BDF2 tombent sur $`B_0 \cdot \text{erfc}`$ aux trois instants et dans les deux métaux. Dans chaque panneau, le profil garde sa forme et s'élargit en $\sqrt{t}$, et au même instant le champ pénètre plus profondément dans l'aluminium que dans le cuivre : l'aluminium conduit moins bien, donc les courants qui s'opposent au champ y sont plus faibles.
+
+![Profondeur de demi-champ en fonction de la racine de êta fois t, cuivre et aluminium mesurés tous les cinq pas, sur la droite de pente 0,9539](magnetic_diffusion_1d_depth.svg)
+
+La profondeur $`\delta_{1/2}`$, mesurée sur le champ calculé tous les cinq pas de calculs sauvegardés à chaque pas, est tracée en fonction de $\sqrt{\eta \cdot t}$. Les points des deux métaux tombent sur une même droite issue de l'origine, de pente $`2 \cdot \text{erfc}^{-1}(1/2)`$ = 0,9539 : tracés ainsi, le cuivre et l'aluminium sont le même problème, et la conductivité fixe seulement où se trouve chaque métal sur la droite à un instant donné.
+
+**Le courant induit.** Le champ pénètre contre les courants qu'il induit. Dans cette géométrie, ils circulent parallèlement à la surface et perpendiculairement au champ, et la loi d'Ampère donne leur densité $J$, en A/m², à partir de la pente du champ : $`\mu_0 \cdot J = - \partial B / \partial x`$, avec $`\mu_0`$ la perméabilité du vide. En dérivant la solution exacte,
+
+```math
+J(x, t) = \frac{B_0}{\mu_0 \cdot \sqrt{\pi \cdot \eta \cdot t}} \cdot e^{-x^2 / (4 \cdot \eta \cdot t)}
+```
+
+une courbe en cloche centrée sur la surface. Son intégrale sur la profondeur vaut $`B_0 / \mu_0`$ à chaque instant : le courant total par mètre de surface reste le même, et s'étale en profondeur à mesure qu'il s'affaiblit.
+
+![Densité de courant induit à 0,25, 0,5 et 1 ms, le cuivre à gauche et l'aluminium à droite, la cloche exacte en traits et la différence centrée du champ BDF2 en points](magnetic_diffusion_1d_current.svg)
+
+Les points sont la différence centrée du champ calculé aux nœuds intérieurs : le premier se trouve donc à $\Delta x$ = 0,25 mm sous la surface. Ils suivent les courbes en cloche. Le courant est le plus fort juste sous la surface, environ 25 A/mm² dans le cuivre à 0,25 ms, et son maximum décroît en $1 / \sqrt{t}$ à mesure que le courant s'étale ; dans l'aluminium, il part plus bas et s'étale plus vite.
+
+![Animation : le champ qui pénètre dans le cuivre et dans l'aluminium de 0 à 1 ms, une image par pas](magnetic_diffusion_1d_simul.svg)
+
+L'animation rejoue les deux calculs à chaque pas, de la plaque sans champ jusqu'à 1 ms, sur les mêmes axes : la courbe de l'aluminium reste en avance sur celle du cuivre tout du long, du même facteur d'environ 1,26 en profondeur. Elle se joue sur le wiki et dans un navigateur ; une visionneuse qui ne joue pas les animations SVG affiche la première image.
 
 ## Pour aller plus loin
 
