@@ -159,7 +159,7 @@ For $n \ge 2$ contributions, the symmetric structure extends outward:
 \Phi_1(\Delta t/2) \circ \cdots \circ \Phi_{n-1}(\Delta t/2) \circ \Phi_n(\Delta t) \circ \Phi_{n-1}(\Delta t/2) \circ \cdots \circ \Phi_1(\Delta t/2)
 ```
 
-**oxiflow.** `OperatorSplittingSolver` composes $n \ge 2$ `SplitOperator`s, each with its own `Domain` (same mesh, its own model) and its own `SteppableSolver`, all acting on one shared state. `OperatorSplittingSolver::strang` is the constructor for two contributions. Construction checks that there are at least two operators, that every sub-solver is a one-step method, and that the scheme is `SplittingScheme::Strang`; `SplittingScheme::LieTrotter` is reserved (DA-037) and refused until a case needs it. The outer `Scenario` carries the sum of the contributions (a `CompositeModel`), which gives the context requirements and the initial state, and a monolithic reference run for comparison. `IntegratorKind::Imex` labels it.
+**oxiflow.** `OperatorSplittingSolver` composes $n \ge 2$ `SplitOperator`s, each with its own `Domain` (same mesh, its own model) and its own `SteppableSolver`, all acting on one shared state. `OperatorSplittingSolver::strang` is the constructor for two contributions. Construction checks that there are at least two operators, that every sub-solver is a one-step method, and that the scheme is `SplittingScheme::Strang`; `SplittingScheme::LieTrotter` is reserved ([DA-037](https://github.com/biface/oxiflow/issues/90)) and refused until a case needs it. The outer `Scenario` carries the sum of the contributions (a `CompositeModel`), which gives the context requirements and the initial state, and a monolithic reference run for comparison. `IntegratorKind::Imex` labels it.
 
 ```mermaid
 flowchart LR
@@ -181,7 +181,7 @@ This is a coupling in time within one domain's state, not the coupling between d
 
 **Theory.** Several domains — a channel and a lake, two media in contact — each have their own semi-discrete system, linked at their interfaces. Advancing them together requires a common sequence of instants and a rule for exchanging information between them. The simplest rule advances every domain over the step with the state of the others frozen at the start, then applies the coupling. This is a splitting between the evolution of each domain and the coupling, of Lie type: its error is first order in $\Delta t$ in general, whatever the order of each domain's integrator.
 
-**oxiflow.** `MultiDomainOrchestrator` drives one `SteppableSolver` per domain, so each domain keeps the method that suits its physics, and couples them through `CouplingOperator`s (INV-3). In this first version $\Delta t$ is synchronised across domains (DA-031): per-domain steps (multirate, sub-cycling) are deferred until a concrete case needs them. `OrchestratorConfig` carries the time configuration and the calculators shared by all domains; the result is a `MultiDomainSimulationResult`.
+**oxiflow.** `MultiDomainOrchestrator` drives one `SteppableSolver` per domain, so each domain keeps the method that suits its physics, and couples them through `CouplingOperator`s (INV-3). In this first version $\Delta t$ is synchronised across domains ([DA-031](https://github.com/biface/oxiflow/issues/82)): per-domain steps (multirate, sub-cycling) are deferred until a concrete case needs them. `OrchestratorConfig` carries the time configuration and the calculators shared by all domains; the result is a `MultiDomainSimulationResult`.
 
 ```mermaid
 sequenceDiagram
@@ -205,7 +205,7 @@ Phase 1 runs the domains in parallel when the total number of unknowns of all do
 
 **Theory.** A one-step method's next state depends only on the current state, the time and the step: restarting from a saved state continues exactly the same sequence. A multistep method also needs its past states; restarting without them means taking its start-up step again, and the restarted run departs from the uninterrupted one.
 
-**oxiflow.** A `SimulationSnapshot` stores the state, the time, the number of steps, the time configuration and the integrator label (DT-025). To resume, the caller rebuilds the scenario, wraps the model in `PrescribedInitialState` with the saved state, sets the start time with `Scenario::with_t_start`, and runs again. `Scenario::validate` checks that the prescribed state has the size the mesh expects.
+**oxiflow.** A `SimulationSnapshot` stores the state, the time, the number of steps, the time configuration and the integrator label ([DT-025](https://github.com/biface/oxiflow/issues/66)). To resume, the caller rebuilds the scenario, wraps the model in `PrescribedInitialState` with the saved state, sets the start time with `Scenario::with_t_start`, and runs again. `Scenario::validate` checks that the prescribed state has the size the mesh expects.
 
 ```mermaid
 sequenceDiagram
@@ -389,7 +389,7 @@ Pour $n \ge 2$ contributions, la structure symétrique s'étend vers l'extérieu
 \Phi_1(\Delta t/2) \circ \cdots \circ \Phi_{n-1}(\Delta t/2) \circ \Phi_n(\Delta t) \circ \Phi_{n-1}(\Delta t/2) \circ \cdots \circ \Phi_1(\Delta t/2)
 ```
 
-**oxiflow.** `OperatorSplittingSolver` compose $n \ge 2$ `SplitOperator`, chacun avec son propre `Domain` (même maillage, son propre modèle) et son propre `SteppableSolver`, tous agissant sur un même état partagé. `OperatorSplittingSolver::strang` est le constructeur pour deux contributions. La construction vérifie qu'il y a au moins deux opérateurs, que chaque sous-solveur est une méthode à un pas, et que le schéma est `SplittingScheme::Strang` ; `SplittingScheme::LieTrotter` est réservé (DA-037) et refusé tant qu'aucun cas ne le demande. Le `Scenario` extérieur porte la somme des contributions (un `CompositeModel`), ce qui fournit les besoins de contexte et l'état initial, et un calcul monolithique de référence pour comparer. `IntegratorKind::Imex` l'étiquette.
+**oxiflow.** `OperatorSplittingSolver` compose $n \ge 2$ `SplitOperator`, chacun avec son propre `Domain` (même maillage, son propre modèle) et son propre `SteppableSolver`, tous agissant sur un même état partagé. `OperatorSplittingSolver::strang` est le constructeur pour deux contributions. La construction vérifie qu'il y a au moins deux opérateurs, que chaque sous-solveur est une méthode à un pas, et que le schéma est `SplittingScheme::Strang` ; `SplittingScheme::LieTrotter` est réservé ([DA-037](https://github.com/biface/oxiflow/issues/90)) et refusé tant qu'aucun cas ne le demande. Le `Scenario` extérieur porte la somme des contributions (un `CompositeModel`), ce qui fournit les besoins de contexte et l'état initial, et un calcul monolithique de référence pour comparer. `IntegratorKind::Imex` l'étiquette.
 
 ```mermaid
 flowchart LR
@@ -411,7 +411,7 @@ Il s'agit d'un couplage en temps au sein de l'état d'un seul domaine, pas du co
 
 **Théorie.** Plusieurs domaines — un chenal et un lac, deux milieux en contact — ont chacun leur système semi-discret, liés à leurs interfaces. Les faire avancer ensemble demande une suite commune d'instants et une règle d'échange entre eux. La règle la plus simple fait avancer chaque domaine sur le pas avec l'état des autres figé au début, puis applique le couplage. C'est une séparation entre l'évolution de chaque domaine et le couplage, de type Lie : son erreur est d'ordre un en $\Delta t$ en général, quel que soit l'ordre de l'intégrateur de chaque domaine.
 
-**oxiflow.** `MultiDomainOrchestrator` conduit un `SteppableSolver` par domaine, si bien que chaque domaine garde la méthode qui convient à sa physique, et les couple par des `CouplingOperator` (INV-3). Dans cette première version, $\Delta t$ est synchronisé entre les domaines (DA-031) : les pas propres à chaque domaine (multirate, sous-cyclage) sont reportés jusqu'à ce qu'un cas concret les demande. `OrchestratorConfig` porte la configuration temporelle et les calculateurs partagés par tous les domaines ; le résultat est un `MultiDomainSimulationResult`.
+**oxiflow.** `MultiDomainOrchestrator` conduit un `SteppableSolver` par domaine, si bien que chaque domaine garde la méthode qui convient à sa physique, et les couple par des `CouplingOperator` (INV-3). Dans cette première version, $\Delta t$ est synchronisé entre les domaines ([DA-031](https://github.com/biface/oxiflow/issues/82)) : les pas propres à chaque domaine (multirate, sous-cyclage) sont reportés jusqu'à ce qu'un cas concret les demande. `OrchestratorConfig` porte la configuration temporelle et les calculateurs partagés par tous les domaines ; le résultat est un `MultiDomainSimulationResult`.
 
 ```mermaid
 sequenceDiagram
@@ -435,7 +435,7 @@ La phase 1 exécute les domaines en parallèle quand le nombre total d'inconnues
 
 **Théorie.** L'état suivant d'une méthode à un pas ne dépend que de l'état courant, de l'instant et du pas : repartir d'un état sauvegardé poursuit exactement la même suite. Une méthode multipas demande aussi ses états passés ; repartir sans eux oblige à refaire son pas de démarrage, et le calcul repris s'écarte du calcul ininterrompu.
 
-**oxiflow.** Un `SimulationSnapshot` conserve l'état, l'instant, le nombre de pas, la configuration temporelle et l'étiquette de l'intégrateur (DT-025). Pour reprendre, l'appelant reconstruit le scénario, enveloppe le modèle dans `PrescribedInitialState` avec l'état sauvegardé, fixe l'instant initial par `Scenario::with_t_start` et relance. `Scenario::validate` vérifie que l'état imposé a la taille qu'attend le maillage.
+**oxiflow.** Un `SimulationSnapshot` conserve l'état, l'instant, le nombre de pas, la configuration temporelle et l'étiquette de l'intégrateur ([DT-025](https://github.com/biface/oxiflow/issues/66)). Pour reprendre, l'appelant reconstruit le scénario, enveloppe le modèle dans `PrescribedInitialState` avec l'état sauvegardé, fixe l'instant initial par `Scenario::with_t_start` et relance. `Scenario::validate` vérifie que l'état imposé a la taille qu'attend le maillage.
 
 ```mermaid
 sequenceDiagram

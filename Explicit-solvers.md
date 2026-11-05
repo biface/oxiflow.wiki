@@ -458,7 +458,7 @@ flowchart TD
 - **Divergence:** two paths, both ending in `OxiflowError::SolverDivergence` with a `SimulationSnapshot` of the partial trajectory: a non-finite accepted state, or a step that cannot meet the tolerance (50 rejections in a row, or a suggested step at or below `dt_min`).
 - **Result:** `n_steps` counts accepted steps; the metadata keys `solver.accepted_steps`, `solver.rejected_steps` and `solver.cfl_limited_steps` give the three counts; `save_every` counts accepted steps.
 
-`DoPri45Solver` implements `Solver` only: its step size is its own, while the orchestrator and the operator splitting impose a common $\Delta t$ (DA-031), so it cannot be one of their sub-integrators. The controller, `StepSizeController` (`solver::methods::step_control`), is public and knows nothing of Runge–Kutta methods: it takes an error, returns accept or reject and the next step size, and could serve another adaptive integrator. `IntegratorKind::DoPri45` labels it.
+`DoPri45Solver` implements `Solver` only: its step size is its own, while the orchestrator and the operator splitting impose a common $\Delta t$ ([DA-031](https://github.com/biface/oxiflow/issues/82)), so it cannot be one of their sub-integrators. The controller, `StepSizeController` (`solver::methods::step_control`), is public and knows nothing of Runge–Kutta methods: it takes an error, returns accept or reject and the next step size, and could serve another adaptive integrator. `IntegratorKind::DoPri45` labels it.
 
 ---
 
@@ -934,7 +934,7 @@ flowchart TD
 - **Divergence :** deux voies, qui aboutissent toutes deux à `OxiflowError::SolverDivergence` avec un `SimulationSnapshot` de la trajectoire partielle : un état accepté non fini, ou un pas qui ne peut pas respecter la tolérance (50 rejets de suite, ou un pas suggéré inférieur ou égal à `dt_min`).
 - **Résultat :** `n_steps` compte les pas acceptés ; les clés de métadonnées `solver.accepted_steps`, `solver.rejected_steps` et `solver.cfl_limited_steps` donnent les trois décomptes ; `save_every` compte les pas acceptés.
 
-`DoPri45Solver` n'implémente que `Solver` : son pas lui appartient, alors que l'orchestrateur et la séparation d'opérateurs imposent un $\Delta t$ commun (DA-031) ; il ne peut donc pas être l'un de leurs sous-intégrateurs. Le contrôleur, `StepSizeController` (`solver::methods::step_control`), est public et ignore tout des méthodes de Runge–Kutta : il prend une erreur, renvoie l'acceptation ou le rejet et le pas suivant, et pourrait servir à un autre intégrateur adaptatif. `IntegratorKind::DoPri45` l'étiquette.
+`DoPri45Solver` n'implémente que `Solver` : son pas lui appartient, alors que l'orchestrateur et la séparation d'opérateurs imposent un $\Delta t$ commun ([DA-031](https://github.com/biface/oxiflow/issues/82)) ; il ne peut donc pas être l'un de leurs sous-intégrateurs. Le contrôleur, `StepSizeController` (`solver::methods::step_control`), est public et ignore tout des méthodes de Runge–Kutta : il prend une erreur, renvoie l'acceptation ou le rejet et le pas suivant, et pourrait servir à un autre intégrateur adaptatif. `IntegratorKind::DoPri45` l'étiquette.
 
 ---
 

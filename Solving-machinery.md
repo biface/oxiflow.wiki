@@ -209,7 +209,7 @@ flowchart TD
   2. the half-width of the band is declared, `with_jacobian_bandwidth`: oxiflow does not guess the structure of the model, it is told;
   3. the system has more than `sparse_threshold` unknowns (100 by default, `with_sparse_threshold`): for a small system, the bookkeeping of the banded storage costs more than a small dense factorisation. The value 100 is a default, not a measured crossover.
 
-**Which half-width to declare.** For a scalar state, the stencil half-width $s$ of the scheme, given by the `stencil_radius()` of the flux scheme (DA-039); for a state with $d$ components, $`d \cdot (s + 1) - 1`$. A declared half-width smaller than the real one silently drops entries of $J$: the corrections are then computed with a wrong matrix and converge slowly or not at all. It must cover the widest stencil of the model.
+**Which half-width to declare.** For a scalar state, the stencil half-width $s$ of the scheme, given by the `stencil_radius()` of the flux scheme ([DA-039](https://github.com/biface/oxiflow/issues/95)); for a state with $d$ components, $`d \cdot (s + 1) - 1`$. A declared half-width smaller than the real one silently drops entries of $J$: the corrections are then computed with a wrong matrix and converge slowly or not at all. It must cover the widest stencil of the model.
 
 ## Computing the Jacobian in parallel
 
@@ -231,7 +231,7 @@ A solver built with `new()` and no other call uses the **zero-config** settings,
 | Banded path | off (no banded solver); threshold 100 unknowns |
 | Parallel Jacobian | threshold 256 unknowns |
 
-A budget of one iteration with a kept Jacobian is exactly the single correction oxiflow made before Newton was iterated (DD-044). It is exact when $\mathbf{f}$ is affine, since one correction then reaches the solution, and on a nonlinear $\mathbf{f}$ it reports `NewtonNotConverged` instead of silently returning an unconverged state. For a nonlinear model, raise the budget with `with_max_newton_iterations` and, if convergence is slow, switch to `JacobianStrategy::FullNewton`.
+A budget of one iteration with a kept Jacobian is exactly the single correction oxiflow made before Newton was iterated ([DD-044](https://github.com/biface/oxiflow/issues/109)). It is exact when $\mathbf{f}$ is affine, since one correction then reaches the solution, and on a nonlinear $\mathbf{f}$ it reports `NewtonNotConverged` instead of silently returning an unconverged state. For a nonlinear model, raise the budget with `with_max_newton_iterations` and, if convergence is slow, switch to `JacobianStrategy::FullNewton`.
 
 `NewtonConvergence::default()`, with `tol_abs` $`= 10^{-8}`$, is a stricter general-purpose starting point; no solver uses it unless it is passed to `with_newton_convergence`.
 
@@ -459,7 +459,7 @@ flowchart TD
   2. la demi-largeur de la bande est déclarée, `with_jacobian_bandwidth` : oxiflow ne devine pas la structure du modèle, on la lui indique ;
   3. le système a plus de `sparse_threshold` inconnues (100 par défaut, `with_sparse_threshold`) : pour un petit système, la gestion du stockage en bande coûte plus qu'une petite factorisation dense. La valeur 100 est un défaut, pas un point de bascule mesuré.
 
-**Quelle demi-largeur déclarer.** Pour un état scalaire, la demi-largeur $s$ du stencil du schéma, donnée par le `stencil_radius()` du schéma de flux (DA-039) ; pour un état à $d$ composantes, $`d \cdot (s + 1) - 1`$. Une demi-largeur déclarée plus petite que la vraie fait perdre silencieusement des entrées de $J$ : les corrections sont alors calculées avec une matrice fausse et convergent lentement, voire pas du tout. Elle doit couvrir le stencil le plus large du modèle.
+**Quelle demi-largeur déclarer.** Pour un état scalaire, la demi-largeur $s$ du stencil du schéma, donnée par le `stencil_radius()` du schéma de flux ([DA-039](https://github.com/biface/oxiflow/issues/95)) ; pour un état à $d$ composantes, $`d \cdot (s + 1) - 1`$. Une demi-largeur déclarée plus petite que la vraie fait perdre silencieusement des entrées de $J$ : les corrections sont alors calculées avec une matrice fausse et convergent lentement, voire pas du tout. Elle doit couvrir le stencil le plus large du modèle.
 
 ## Calculer le jacobien en parallèle
 
@@ -481,7 +481,7 @@ Un solveur construit par `new()` sans autre appel utilise les réglages **zéro-
 | Chemin bande | désactivé (pas de solveur bande) ; seuil 100 inconnues |
 | Jacobien parallèle | seuil 256 inconnues |
 
-Un budget d'une itération avec un jacobien gardé, c'est exactement la correction unique que faisait oxiflow avant que Newton soit itéré (DD-044). Il est exact quand $\mathbf{f}$ est affine, puisqu'une correction atteint alors la solution ; sur un $\mathbf{f}$ non linéaire, il signale `NewtonNotConverged` au lieu de rendre en silence un état non convergé. Pour un modèle non linéaire, augmentez le budget par `with_max_newton_iterations` et, si la convergence est lente, passez à `JacobianStrategy::FullNewton`.
+Un budget d'une itération avec un jacobien gardé, c'est exactement la correction unique que faisait oxiflow avant que Newton soit itéré ([DD-044](https://github.com/biface/oxiflow/issues/109)). Il est exact quand $\mathbf{f}$ est affine, puisqu'une correction atteint alors la solution ; sur un $\mathbf{f}$ non linéaire, il signale `NewtonNotConverged` au lieu de rendre en silence un état non convergé. Pour un modèle non linéaire, augmentez le budget par `with_max_newton_iterations` et, si la convergence est lente, passez à `JacobianStrategy::FullNewton`.
 
 `NewtonConvergence::default()`, avec `tol_abs` $`= 10^{-8}`$, est un point de départ générique plus strict ; aucun solveur ne l'utilise s'il n'est pas passé à `with_newton_convergence`.
 

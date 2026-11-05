@@ -84,7 +84,7 @@ Groups the time configuration (`TimeConfiguration`), the choice of integrator (`
  
 ## Scenario — from single-domain to multi-domain
  
-`Scenario` is designed for multi-domain from the very first milestone. The single-domain case ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) is the degenerate case: a single `Domain` in the vector. Domain coupling <sup>[[INV-3]](#fem-invariants)</sup> is introduced from v0.3.0 onwards.
+`Scenario` is designed for multi-domain from the very first milestone. The single-domain case ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) is the degenerate case: a single `Domain` in the vector. Domain coupling <sup>[[INV-3]](#architecture-invariants)</sup> is introduced from v0.3.0 onwards.
  
 ```
 Scenario
@@ -171,7 +171,7 @@ pub struct TimeConfiguration {
 }
 ```
  
-**No exposed `dx`/`nx`.** Spatial discretisation details (grid spacing, node count) remain internal to `ContextCalculator` implementations, `Mesh`, and the spatial operators (see [below](#spatial-discretization-operators--inv-2)). No public API of `SolverConfiguration` exposes these quantities <sup>[[INV-1]](#fem-invariants)</sup>.
+**No exposed `dx`/`nx`.** Spatial discretisation details (grid spacing, node count) remain internal to `ContextCalculator` implementations, `Mesh`, and the spatial operators (see [below](#spatial-discretization-operators--inv-2)). No public API of `SolverConfiguration` exposes these quantities <sup>[[INV-1]](#architecture-invariants)</sup>.
  
 ### Two ways to say which integrator: label vs. build
  
@@ -179,25 +179,24 @@ pub struct TimeConfiguration {
  
 ```rust
 pub enum IntegratorSpec {
-    BackwardEuler { newton: NewtonSpec, sparse: Option<SparseSpec> },
-    CrankNicolson { newton: NewtonSpec, sparse: Option<SparseSpec> },
-    BDF2          { newton: NewtonSpec }, // no sparse fields — see below
-    // Euler, RK4, DoPri45, Imex: IntegratorKind is sufficient, no spec variant needed
+    BackwardEuler { sparse_threshold, jacobian_bandwidth, newton_convergence, jacobian_strategy, max_iterations },
+    CrankNicolson { /* same five fields */ },
+    BDF2          { /* same five fields, for the Backward Euler bootstrap step and the BDF2 update alike */ },
 }
 ```
  
-`IntegratorSpec` exists specifically because it is serialisable (`serde`) — a scenario's numerical configuration can be described in a config file and deserialised straight into a running solver, rather than assembled by hand through builder calls. Only the implicit integrators need one: `Euler`/`RK4`/`DoPri45`/`Imex` have nothing beyond `IntegratorKind` to configure.
+`IntegratorSpec` exists specifically because it is serialisable (`serde`) — a scenario's numerical configuration can be described in a config file and deserialised straight into a running solver, rather than assembled by hand through builder calls. Only the implicit integrators have one, behind the `sparse` feature: without it their dense path takes no parameter. `Euler`, `RK4` and `DoPri45` are built without parameters (the tolerances of `DoPri45` belong to `StepControl::Adaptive`, in `TimeConfiguration`). The operator-splitting solver is assembled from sub-solvers, which are trait objects and cannot be deserialised, so it has no spec either. The sparse backend named by a spec is always `FaerSparseSolver`, for the same reason.
  
 ### Dense or sparse: a HOW-only choice
  
-Every implicit integrator (`BackwardEuler`, `CrankNicolson`, `BDF2`) solves a linear system at each Newton step. Two solver families exist behind the same interface — `SparseLinearSolver`, a trait sibling to the dense path, not a sub-trait of it, following the same non-inheritance discipline as `FluxDivergenceOperator`/`DiscreteOperator` below <sup>[[INV-5]](#fem-invariants)</sup>. Selection is explicit, never inferred from problem size:
+Every implicit integrator (`BackwardEuler`, `CrankNicolson`, `BDF2`) solves a linear system at each Newton step. Two solver families exist behind the same interface — `SparseLinearSolver`, a trait sibling to the dense path, not a sub-trait of it, following the same non-inheritance discipline as `FluxDivergenceOperator`/`DiscreteOperator` below <sup>[[INV-5]](#architecture-invariants)</sup>. Selection is explicit, never inferred from problem size:
  
 ```rust
-solver.with_sparse_solver(FaerSparseSolver::default())
+solver.with_sparse_solver(Box::new(FaerSparseSolver))
       .with_jacobian_bandwidth(scheme.stencil_radius()) // HOW reads a HOW-side property
 ```
  
-`jacobian_bandwidth` is asserted by the caller, never read back from a `PhysicalModel` — bandwidth is a property of the numerical scheme in use (`stencil_radius()`, see [below](#spatial-discretization-operators--inv-2)), not of the physics itself <sup>[[INV-8]](#fem-invariants)</sup>. **Known gap:** `BDF2Solver` has no sparse builders yet — `IntegratorSpec::BDF2` deliberately carries no `sparse` field until that parity is delivered.
+`jacobian_bandwidth` is asserted by the caller, never read back from a `PhysicalModel` — bandwidth is a property of the numerical scheme in use (`stencil_radius()`, see [below](#spatial-discretization-operators--inv-2)), not of the physics itself <sup>[[INV-8]](#architecture-invariants)</sup>. The three implicit integrators expose the same sparse builders (`with_sparse_solver`, `with_sparse_threshold`, `with_jacobian_bandwidth`); for `BDF2Solver`, the Backward Euler bootstrap step goes through the same dispatch ([#133](https://github.com/biface/oxiflow/issues/133)).
  
 ### Newton iteration for implicit integrators
  
@@ -205,7 +204,7 @@ solver.with_sparse_solver(FaerSparseSolver::default())
  
 ```rust
 solver.with_newton_convergence(NewtonConvergence::CombinedOr { tol_abs: 1e-8, tol_rel: 1e-6 })
-      .with_jacobian_strategy(JacobianStrategy::ModifiedWithStagnationCheck)
+      .with_jacobian_strategy(JacobianStrategy::ModifiedWithStagnationCheck { stagnation_ratio: 0.5 })
       .with_max_newton_iterations(20)
 ```
  
@@ -231,15 +230,15 @@ graph TD
     CC["ContextCalculator\n(e.g. FDGradientCalculator)"]
     DM["DiscretizedModel&lt;Op&gt;"]
  
-    DO -->|"consumed transparently\n(DD-012)"| CC
-    FDO -->|"wired in directly\n(DD-038/039)"| DM
+    DO -->|"consumed transparently\n(DA-012)"| CC
+    FDO -->|"wired in directly\n(DA-038/039)"| DM
 ```
  
-**`DiscreteOperator`** — raw differential quantities (`∂u/∂x`, `∂²u/∂x²`) that never need physical parameters or context access; `dx` comes from the mesh alone. Consumed transparently through `ContextCalculator` (e.g. `FDGradientCalculator`) — a model declares a required context variable and never knows which scheme produced it (DD-012).
+**`DiscreteOperator`** — raw differential quantities (`∂u/∂x`, `∂²u/∂x²`) that never need physical parameters or context access; `dx` comes from the mesh alone. Consumed transparently through `ContextCalculator` (e.g. `FDGradientCalculator`) — a model declares a required context variable and never knows which scheme produced it ([DA-012](https://github.com/biface/oxiflow/issues/12)).
  
-**`FluxDivergenceOperator`** — the complete `∇·F(u, ∇u)` term, which does need physical parameters (advection velocity, diffusion coefficient) that may be space/time-varying. Carries `ctx: &ComputeContext` and `RequiresContext` directly on `apply()`. Consumed by `DiscretizedModel<Op>` (DD-038, DD-039).
+**`FluxDivergenceOperator`** — the complete `∇·F(u, ∇u)` term, which does need physical parameters (advection velocity, diffusion coefficient) that may be space/time-varying. Carries `ctx: &ComputeContext` and `RequiresContext` directly on `apply()`. Consumed by `DiscretizedModel<Op>` ([DA-038](https://github.com/biface/oxiflow/issues/92), [DA-039](https://github.com/biface/oxiflow/issues/95)).
  
-**Selection criterion for a new scheme:** does it need per-call access to physical context, or does it reduce to a local differentiation from mesh data alone? The former implements `FluxDivergenceOperator`; the latter implements `DiscreteOperator`. The two are siblings, not a sub-trait relationship — their `apply()` signatures diverge (with/without `ctx`), so inheritance could not cleanly reuse the parent method, and forcing `ctx` onto every FD scheme (which never needs it) was rejected (DD-012, amendment 2).
+**Selection criterion for a new scheme:** does it need per-call access to physical context, or does it reduce to a local differentiation from mesh data alone? The former implements `FluxDivergenceOperator`; the latter implements `DiscreteOperator`. The two are siblings, not a sub-trait relationship — their `apply()` signatures diverge (with/without `ctx`), so inheritance could not cleanly reuse the parent method, and forcing `ctx` onto every FD scheme (which never needs it) was rejected ([DA-012](https://github.com/biface/oxiflow/issues/12), amendment 2).
  
 | Type | Scheme | Trait | Milestone |
 |---|---|---|---|
@@ -252,7 +251,7 @@ graph TD
  
 ### `DiscretizedModel<Op>` — wiring a scheme into `PhysicalModel`
  
-`DiscretizedModel<Op>` wraps a `FluxDivergenceOperator` scheme (FV, WENO) as an ordinary `PhysicalModel`, returning only the `-∇·F(u, ∇u)` contribution — the spatial counterpart to `CompositeModel`'s temporal composition (DD-037) <sup>[[INV-7]](#fem-invariants)</sup>. `Op` is bound to `FluxDivergenceOperator`, not `DiscreteOperator` (DD-038, amendment 2): an FD scheme cannot be plugged in here — that is a compile error, not a silent runtime bug. When a real source term exists, it composes through the already-delivered `CompositeModel`, no new trait needed:
+`DiscretizedModel<Op>` wraps a `FluxDivergenceOperator` scheme (FV, WENO) as an ordinary `PhysicalModel`, returning only the `-∇·F(u, ∇u)` contribution — the spatial counterpart to `CompositeModel`'s temporal composition ([DA-037](https://github.com/biface/oxiflow/issues/90)) <sup>[[INV-7]](#architecture-invariants)</sup>. `Op` is bound to `FluxDivergenceOperator`, not `DiscreteOperator` ([DA-038](https://github.com/biface/oxiflow/issues/92), amendment 2): an FD scheme cannot be plugged in here — that is a compile error, not a silent runtime bug. When a real source term exists, it composes through the already-delivered `CompositeModel`, no new trait needed:
  
 ```rust
 let full_model = CompositeModel::new(vec![
@@ -268,16 +267,16 @@ Independently of any trait design, a numerical scheme on a finite `n`-node mesh 
 | Variant | Behaviour | Trade-off |
 |---|---|---|
 | `Periodic` | Domain wraps around | Exact conservation (telescoping sum) — the only variant needed for early validation cases |
-| `Truncation` | One-sided fallback at boundary cells | Breaks FV's exact conservation property (DD-042) |
-| `GhostCell` | Delegates to `BoundaryCondition::ghost_value` (method of images, DD-042 amendment 1) | Exact, but requires the referenced BC to implement `ghost_value` |
+| `Truncation` | One-sided fallback at boundary cells | Breaks FV's exact conservation property ([DD-042](https://github.com/biface/oxiflow/issues/100)) |
+| `GhostCell` | Delegates to `BoundaryCondition::ghost_value` (method of images, [DD-042](https://github.com/biface/oxiflow/issues/100) amendment 1) | Exact, but requires the referenced BC to implement `ghost_value` |
  
-`check_cfl` (shared by `fv`/`weno`) enforces the explicit advective stability condition `|v|·dt/dx ≤ 1` common to both families.
+The advective stability condition `|s|·dt/dx ≤ 1` is not checked by the schemes: it belongs to the explicit integrators ([DA-073](https://github.com/biface/oxiflow/issues/229)). A scheme only declares the largest wave speed `s` of its flux (`FluxDivergenceOperator::max_wave_speed`), which `DiscretizedModel` passes on through `PhysicalModel::max_wave_speed`; Forward Euler and RK4 refuse a fixed step above the limit, DoPri45 shortens its step to it, and the implicit integrators do not check — see [Explicit solvers](Explicit-solvers).
  
 ---
  
 ## Calculator chain ordering
  
-At each call to `build_calculator_chain`, the execution order of calculators is determined by a **hybrid two-path algorithm** (DD-009):
+At each call to `build_calculator_chain`, the execution order of calculators is determined by a **hybrid two-path algorithm** ([DD-009](https://github.com/biface/oxiflow/issues/9)):
  
 ```mermaid
 graph TD
@@ -363,12 +362,13 @@ sequenceDiagram
 ```
 src/mesh/
 ├── mod.rs              ← Mesh trait + public re-exports
+├── spec.rs             ← MeshSpec, serialisable mesh description ([#108](https://github.com/biface/oxiflow/issues/108))
 ├── structured/
 │   └── mod.rs          ← UniformGrid1D (v0.1.0)
 └── unstructured/       ← RESERVED [v0.11.0](https://github.com/biface/oxiflow/milestone/26) (J11, [DA-049](https://github.com/biface/oxiflow/issues/150)/[DD-050](https://github.com/biface/oxiflow/issues/151))
 ```
  
-No public API exposes `dx`, `nx`, or raw indices <sup>[[INV-1]](#fem-invariants)</sup>. All spatial references go through the `Mesh` trait
+No public API exposes `dx`, `nx`, or raw indices <sup>[[INV-1]](#architecture-invariants)</sup>. All spatial references go through the `Mesh` trait
 ([Mesh abstraction interface](https://github.com/biface/oxiflow/issues/7),
 [mesh module organisation](https://github.com/biface/oxiflow/issues/56)).
  
@@ -389,7 +389,7 @@ No public API exposes `dx`, `nx`, or raw indices <sup>[[INV-1]](#fem-invariants)
  
 Tensors of rank higher than 4 are outside the project scope. They may be contributed by third-party execution frameworks.
  
-How a tensor changes when the coordinates change belongs to `DiscreteOperator` <sup>[[INV-2]](#fem-invariants)</sup>, not to the data container. A rank-2 tensor $D$ (an anisotropic diffusivity, for instance, a table $`D_{kl}`$ whose two indices $k$ and $l$ run over the space directions) expressed in new coordinates becomes
+How a tensor changes when the coordinates change belongs to `DiscreteOperator` <sup>[[INV-2]](#architecture-invariants)</sup>, not to the data container. A rank-2 tensor $D$ (an anisotropic diffusivity, for instance, a table $`D_{kl}`$ whose two indices $k$ and $l$ run over the space directions) expressed in new coordinates becomes
 
 ```math
 D'_{ij} = \sum_{k} \sum_{l} J_{ik} \cdot D_{kl} \cdot J_{jl}
@@ -399,20 +399,42 @@ where $`J_{ik}`$, the Jacobian matrix of the change of coordinates, says how muc
  
 ---
  
-## FEM invariants
+<a name="architecture-invariants"></a>
+## Architecture invariants
+
+These eight invariants constrain the structure of the code: the traits, the public API and the separation between WHAT and HOW. A breach shows at compile time or in an API review. INV-1 to INV-4 are the forward-compatibility guarantees towards the finite element method, the ones the crate documentation lists as such; INV-5 to INV-8 are cross-cutting principles that the design decisions have applied again and again.
  
 | INV | Guarantee | Active from | To be implemented |
 |---|---|---|---|
 | INV-1 | No `dx`/`nx` in the public API | [v0.1.0](https://github.com/biface/oxiflow/milestone/12) | |
 | INV-2 | Integrators decoupled from the spatial scheme — see [Spatial discretization operators](#spatial-discretization-operators--inv-2) | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) | |
 | INV-3 | Cross-domain coupling only via `CouplingOperator` | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) | |
-| INV-4 | All public traits are object-safe | [v0.20.0](https://github.com/biface/oxiflow/milestone/19) (J20 checkpoint, [DQ-063](https://github.com/biface/oxiflow/issues/165)) | |
+| INV-4 | All public traits are object-safe | | [v0.30.0](https://github.com/biface/oxiflow/milestone/20) (J30, [DA-017](https://github.com/biface/oxiflow/issues/17)); object-safety checkpoint at [v0.20.0](https://github.com/biface/oxiflow/milestone/19) (J20, [DQ-063](https://github.com/biface/oxiflow/issues/165)) |
 | INV-5 | Explicit linear-system format — any trait representing a linear system declares its concrete format in its own signature (dense, sparse, saddle-point block); no implicit conversion between formats inside one trait — see [Dense or sparse: a HOW-only choice](#dense-or-sparse-a-how-only-choice) | [v0.6.0](https://github.com/biface/oxiflow/milestone/22) | |
 | INV-6 | `Mesh` locality — `Mesh` assumes a local neighbourhood structure; a type without one (e.g. a spectral basis) must not implement `Mesh` wholesale, only the genuinely locality-independent parts via a minimal common ancestor | - | [v0.19.0](https://github.com/biface/oxiflow/milestone/34) (J19) |
 | INV-7 | Spatial coupling (INV-3) ≠ temporal/operator coupling — `CouplingOperator` is reserved for inter-domain coupling; sequential composition on a shared state (operator splitting) or velocity-pressure coupling are cousin families, never routed through it | [v0.4.0](https://github.com/biface/oxiflow/milestone/15) | |
 | INV-8 | No HOW concern on a WHAT type — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` never carry a HOW-level field (Jacobian bandwidth, GPU dispatch threshold, solver tolerance); all HOW configuration goes through the solver's own builder | [v0.6.0](https://github.com/biface/oxiflow/milestone/22) | |
  
-A separate five-invariant family, INV-GPU-1 to INV-GPU-5 (DD-026, [DA-026](https://github.com/biface/oxiflow/issues/73)), governs GPU-readiness of numerical data types (contiguous memory, explicit dimensions, no trait objects, documented layout, `GPU-READY` annotation) — distinct from the INV-1–8 table above, not merged into it. Session 2026-09-16: these five are being regrouped under a shared "optimisation invariants" heading alongside two further planned families — sparse-format end-to-end consistency, and the shared CPU-parallel dispatch policy ([DA-048](https://github.com/biface/oxiflow/issues/140)) — not yet applied to this page. INV-GPU-1's wording (naming `DMatrix`/`DVector` specifically) is also under review: it already falls short of [DD-051](https://github.com/biface/oxiflow/issues/152)'s and [DD-057](https://github.com/biface/oxiflow/issues/159)'s fixed-size `SVector`/`SMatrix` buffers, equally contiguous but not literally those two types. More broadly, every milestone from [v0.11.0](https://github.com/biface/oxiflow/milestone/26) through [v0.20.0](https://github.com/biface/oxiflow/milestone/19) introduces new numerical containers or dispatch sites — GPU-readiness, sparse-format consistency, and the shared parallel-dispatch policy must each be explicitly addressed at every one of them, not only where a gap has already surfaced.
+<a name="optimisation-invariants"></a>
+## Optimisation invariants
+
+These invariants constrain the concrete form of the numerical data, not the structure of the code. A breach compiles and runs; it would cost a breaking change the day the data goes to a GPU. They were decided by [DA-026](https://github.com/biface/oxiflow/issues/73), ahead of the `gpu` feature ([DT-045](https://github.com/biface/oxiflow/issues/128)), so that no structure published before the GPU would have to change to become uploadable.
+
+| INV | Guarantee | Active from |
+|---|---|---|
+| INV-GPU-1 | Contiguous memory — numerical buffers (state vectors, flux matrices, stiffness matrices) are dense contiguous storage: `DVector`/`DMatrix`, or the fixed-size `SVector`/`SMatrix` for small per-node buffers ([DD-051](https://github.com/biface/oxiflow/issues/152), [DD-057](https://github.com/biface/oxiflow/issues/159)); orchestration containers (`Vec<Box<dyn PhysicalModel>>`, the indexed maps of `MultiDomainState`) are exempt | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+| INV-GPU-2 | Explicit dimensions — any structure holding a numerical buffer exposes its dimensions (nodes, components, shape) separately; a shader cannot infer them from a buffer's raw size | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+| INV-GPU-3 | No trait objects in the numerical core — `Box<dyn …>`, `Arc<dyn …>` and references are allowed in orchestration layers, never in a computation buffer | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+| INV-GPU-4 | Documented memory layout — the column-major layout of `nalgebra` (WGSL is row-major) is stated in the rustdoc of every candidate structure; any transposition happens at the GPU boundary, never in the data type | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+| INV-GPU-5 | `GPU-READY` annotation — `// GPU-READY: bytemuck::Pod candidate` on every type meant for upload, a design contract rather than a compile-time dependency | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+
+**Optimisation review.** Every decision that brings a new numerical container or a new dispatch site, at every milestone from [v0.11.0](https://github.com/biface/oxiflow/milestone/26) to [v0.20.0](https://github.com/biface/oxiflow/milestone/19), records a three-point review ([DQ-047](https://github.com/biface/oxiflow/issues/132), amendment 1):
+
+1. the five invariants above;
+2. compatibility with the sparse path: the new linear system declares its format, dense, banded or block, as [INV-5](#architecture-invariants) requires;
+3. dispatch: GPU dispatch ([DT-045](https://github.com/biface/oxiflow/issues/128)), and CPU-parallel dispatch under the principles of [DA-048](https://github.com/biface/oxiflow/issues/140): the threshold is a HOW-side setting of the consuming site ([INV-8](#architecture-invariants)), each format keeps its own dispatch site (INV-5).
+
+Choosing between a dense and a banded solve is therefore split in two: declaring the format is architectural (INV-5), choosing it by size is an optimisation setting (`sparse_threshold`, `jacobian_bandwidth`, see [Dense or sparse](#dense-or-sparse-a-how-only-choice)).
  
 ---
  
@@ -508,7 +530,7 @@ Regroupe la configuration temporelle (`TimeConfiguration`), le choix de l'intég
  
 ## Scenario — du domaine unique au multi-domaine
  
-`Scenario` est conçu pour le multi-domaine dès le premier jalon. Le cas mono-domaine ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) est le cas dégénéré : un seul `Domain` dans le vecteur. Le couplage inter-domaines <sup>[[INV-3]](#invariants-fem)</sup> apparaît à partir de la version v0.3.0.
+`Scenario` est conçu pour le multi-domaine dès le premier jalon. Le cas mono-domaine ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) est le cas dégénéré : un seul `Domain` dans le vecteur. Le couplage inter-domaines <sup>[[INV-3]](#invariants-architecture)</sup> apparaît à partir de la version v0.3.0.
  
 ```
 Scenario
@@ -595,7 +617,7 @@ pub struct TimeConfiguration {
 }
 ```
  
-**Intégration sans `dx`/`nx` exposés.** Les détails de discrétisation spatiale (pas de grille, nombre de nœuds) restent à l'intérieur des `ContextCalculator`, du `Mesh`, et des opérateurs spatiaux (voir [ci-dessous](#opérateurs-de-discrétisation-spatiale--inv-2)). Aucune API publique de `SolverConfiguration` n'expose ces grandeurs <sup>[[INV-1]](#invariants-fem)</sup>.
+**Intégration sans `dx`/`nx` exposés.** Les détails de discrétisation spatiale (pas de grille, nombre de nœuds) restent à l'intérieur des `ContextCalculator`, du `Mesh`, et des opérateurs spatiaux (voir [ci-dessous](#opérateurs-de-discrétisation-spatiale--inv-2)). Aucune API publique de `SolverConfiguration` n'expose ces grandeurs <sup>[[INV-1]](#invariants-architecture)</sup>.
  
 ### Deux façons de désigner l'intégrateur : étiquette vs. construction
  
@@ -603,25 +625,24 @@ pub struct TimeConfiguration {
  
 ```rust
 pub enum IntegratorSpec {
-    BackwardEuler { newton: NewtonSpec, sparse: Option<SparseSpec> },
-    CrankNicolson { newton: NewtonSpec, sparse: Option<SparseSpec> },
-    BDF2          { newton: NewtonSpec }, // pas de champs creux — voir ci-dessous
-    // Euler, RK4, DoPri45, Imex : IntegratorKind suffit, aucune variante spec nécessaire
+    BackwardEuler { sparse_threshold, jacobian_bandwidth, newton_convergence, jacobian_strategy, max_iterations },
+    CrankNicolson { /* les cinq mêmes champs */ },
+    BDF2          { /* les cinq mêmes champs, pour le pas d'amorçage en Euler implicite comme pour la mise à jour BDF2 */ },
 }
 ```
  
-`IntegratorSpec` existe précisément parce qu'elle est sérialisable (`serde`) — la configuration numérique d'un scénario peut être décrite dans un fichier de config et désérialisée directement en un solveur en cours d'exécution, plutôt qu'assemblée à la main via des appels de builder. Seuls les intégrateurs implicites en ont besoin : `Euler`/`RK4`/`DoPri45`/`Imex` n'ont rien à configurer au-delà d'`IntegratorKind`.
+`IntegratorSpec` existe précisément parce qu'elle est sérialisable (`serde`) — la configuration numérique d'un scénario peut être décrite dans un fichier de config et désérialisée directement en un solveur en cours d'exécution, plutôt qu'assemblée à la main via des appels de builder. Seuls les intégrateurs implicites en ont une, derrière la feature `sparse` : sans elle, leur chemin dense ne prend aucun paramètre. `Euler`, `RK4` et `DoPri45` se construisent sans paramètre (les tolérances de `DoPri45` relèvent de `StepControl::Adaptive`, dans `TimeConfiguration`). Le solveur par séparation d'opérateurs s'assemble à partir de sous-solveurs, qui sont des trait objects et ne se désérialisent pas : il n'a pas de spec non plus. Pour la même raison, le solveur creux désigné par une spec est toujours `FaerSparseSolver`.
  
 ### Dense ou creux : un choix purement HOW
  
-Chaque intégrateur implicite (`BackwardEuler`, `CrankNicolson`, `BDF2`) résout un système linéaire à chaque pas de Newton. Deux familles de solveurs coexistent derrière la même interface — `SparseLinearSolver`, trait frère du chemin dense, pas un sous-trait, suivant la même discipline de non-héritage que `FluxDivergenceOperator`/`DiscreteOperator` plus bas <sup>[[INV-5]](#invariants-fem)</sup>. La sélection est explicite, jamais déduite de la taille du problème :
+Chaque intégrateur implicite (`BackwardEuler`, `CrankNicolson`, `BDF2`) résout un système linéaire à chaque pas de Newton. Deux familles de solveurs coexistent derrière la même interface — `SparseLinearSolver`, trait frère du chemin dense, pas un sous-trait, suivant la même discipline de non-héritage que `FluxDivergenceOperator`/`DiscreteOperator` plus bas <sup>[[INV-5]](#invariants-architecture)</sup>. La sélection est explicite, jamais déduite de la taille du problème :
  
 ```rust
-solver.with_sparse_solver(FaerSparseSolver::default())
+solver.with_sparse_solver(Box::new(FaerSparseSolver))
       .with_jacobian_bandwidth(scheme.stencil_radius()) // le HOW lit une propriété HOW
 ```
  
-`jacobian_bandwidth` est affirmé par l'appelant, jamais relu depuis un `PhysicalModel` — la largeur de bande est une propriété du schéma numérique utilisé (`stencil_radius()`, voir [ci-dessous](#opérateurs-de-discrétisation-spatiale--inv-2)), pas de la physique elle-même <sup>[[INV-8]](#invariants-fem)</sup>. **Écart connu :** `BDF2Solver` n'a pas encore de builders creux — `IntegratorSpec::BDF2` ne porte délibérément aucun champ `sparse` tant que cette parité n'est pas livrée.
+`jacobian_bandwidth` est affirmé par l'appelant, jamais relu depuis un `PhysicalModel` — la largeur de bande est une propriété du schéma numérique utilisé (`stencil_radius()`, voir [ci-dessous](#opérateurs-de-discrétisation-spatiale--inv-2)), pas de la physique elle-même <sup>[[INV-8]](#invariants-architecture)</sup>. Les trois intégrateurs implicites exposent les mêmes builders creux (`with_sparse_solver`, `with_sparse_threshold`, `with_jacobian_bandwidth`) ; pour `BDF2Solver`, le pas d'amorçage en Euler implicite passe par le même dispatch ([#133](https://github.com/biface/oxiflow/issues/133)).
  
 ### Newton itéré pour les intégrateurs implicites
  
@@ -629,7 +650,7 @@ solver.with_sparse_solver(FaerSparseSolver::default())
  
 ```rust
 solver.with_newton_convergence(NewtonConvergence::CombinedOr { tol_abs: 1e-8, tol_rel: 1e-6 })
-      .with_jacobian_strategy(JacobianStrategy::ModifiedWithStagnationCheck)
+      .with_jacobian_strategy(JacobianStrategy::ModifiedWithStagnationCheck { stagnation_ratio: 0.5 })
       .with_max_newton_iterations(20)
 ```
  
@@ -655,15 +676,15 @@ graph TD
     CC["ContextCalculator\n(ex. FDGradientCalculator)"]
     DM["DiscretizedModel&lt;Op&gt;"]
  
-    DO -->|"consommé de façon transparente\n(DD-012)"| CC
-    FDO -->|"branché directement\n(DD-038/039)"| DM
+    DO -->|"consommé de façon transparente\n(DA-012)"| CC
+    FDO -->|"branché directement\n(DA-038/039)"| DM
 ```
  
-**`DiscreteOperator`** — grandeurs différentielles brutes (`∂u/∂x`, `∂²u/∂x²`) qui n'ont besoin ni de paramètres physiques ni d'accès au contexte ; `dx` provient uniquement du maillage. Consommé de façon transparente par `ContextCalculator` (ex. `FDGradientCalculator`) — un modèle déclare une variable de contexte requise sans jamais savoir quel schéma l'a produite (DD-012).
+**`DiscreteOperator`** — grandeurs différentielles brutes (`∂u/∂x`, `∂²u/∂x²`) qui n'ont besoin ni de paramètres physiques ni d'accès au contexte ; `dx` provient uniquement du maillage. Consommé de façon transparente par `ContextCalculator` (ex. `FDGradientCalculator`) — un modèle déclare une variable de contexte requise sans jamais savoir quel schéma l'a produite ([DA-012](https://github.com/biface/oxiflow/issues/12)).
  
-**`FluxDivergenceOperator`** — le terme complet `∇·F(u, ∇u)`, qui nécessite lui des paramètres physiques (vitesse d'advection, coefficient de diffusion) potentiellement variables en espace/temps. Porte `ctx: &ComputeContext` et `RequiresContext` directement sur `apply()`. Consommé par `DiscretizedModel<Op>` (DD-038, DD-039).
+**`FluxDivergenceOperator`** — le terme complet `∇·F(u, ∇u)`, qui nécessite lui des paramètres physiques (vitesse d'advection, coefficient de diffusion) potentiellement variables en espace/temps. Porte `ctx: &ComputeContext` et `RequiresContext` directement sur `apply()`. Consommé par `DiscretizedModel<Op>` ([DA-038](https://github.com/biface/oxiflow/issues/92), [DA-039](https://github.com/biface/oxiflow/issues/95)).
  
-**Critère de sélection pour un nouveau schéma :** a-t-il besoin d'un accès au contexte physique à chaque appel, ou se réduit-il à une différentiation locale à partir des seules données du maillage ? Le premier cas implémente `FluxDivergenceOperator` ; le second `DiscreteOperator`. Les deux sont frères, pas dans une relation de sous-trait — leurs signatures `apply()` divergent (avec/sans `ctx`), l'héritage n'aurait pas pu réutiliser proprement la méthode parente, et imposer `ctx` à chaque schéma FD (qui n'en a jamais besoin) a été rejeté (DD-012, amendement 2).
+**Critère de sélection pour un nouveau schéma :** a-t-il besoin d'un accès au contexte physique à chaque appel, ou se réduit-il à une différentiation locale à partir des seules données du maillage ? Le premier cas implémente `FluxDivergenceOperator` ; le second `DiscreteOperator`. Les deux sont frères, pas dans une relation de sous-trait — leurs signatures `apply()` divergent (avec/sans `ctx`), l'héritage n'aurait pas pu réutiliser proprement la méthode parente, et imposer `ctx` à chaque schéma FD (qui n'en a jamais besoin) a été rejeté ([DA-012](https://github.com/biface/oxiflow/issues/12), amendement 2).
  
 | Type | Schéma | Trait | Jalon |
 |---|---|---|---|
@@ -676,7 +697,7 @@ graph TD
  
 ### `DiscretizedModel<Op>` — brancher un schéma dans `PhysicalModel`
  
-`DiscretizedModel<Op>` enveloppe un schéma `FluxDivergenceOperator` (FV, WENO) en un `PhysicalModel` ordinaire, ne retournant que la contribution `-∇·F(u, ∇u)` — le pendant spatial de la composition temporelle de `CompositeModel` (DD-037) <sup>[[INV-7]](#invariants-fem)</sup>. `Op` est borné à `FluxDivergenceOperator`, pas à `DiscreteOperator` (DD-038, amendement 2) : un schéma FD ne peut pas s'y brancher — c'est une erreur de compilation, pas un bug silencieux au runtime. Quand un vrai terme source existe, il se compose via `CompositeModel`, déjà livré, sans nouveau trait :
+`DiscretizedModel<Op>` enveloppe un schéma `FluxDivergenceOperator` (FV, WENO) en un `PhysicalModel` ordinaire, ne retournant que la contribution `-∇·F(u, ∇u)` — le pendant spatial de la composition temporelle de `CompositeModel` ([DA-037](https://github.com/biface/oxiflow/issues/90)) <sup>[[INV-7]](#invariants-architecture)</sup>. `Op` est borné à `FluxDivergenceOperator`, pas à `DiscreteOperator` ([DA-038](https://github.com/biface/oxiflow/issues/92), amendement 2) : un schéma FD ne peut pas s'y brancher — c'est une erreur de compilation, pas un bug silencieux au runtime. Quand un vrai terme source existe, il se compose via `CompositeModel`, déjà livré, sans nouveau trait :
  
 ```rust
 let full_model = CompositeModel::new(vec![
@@ -692,16 +713,16 @@ Indépendamment de tout choix de trait, un schéma numérique sur un maillage fi
 | Variante | Comportement | Compromis |
 |---|---|---|
 | `Periodic` | Le domaine boucle sur lui-même | Conservation exacte (somme télescopique) — la seule variante nécessaire pour les premiers cas de validation |
-| `Truncation` | Repli asymétrique (one-sided) aux cellules de bord | Rompt la propriété de conservation exacte de FV (DD-042) |
-| `GhostCell` | Délègue à `BoundaryCondition::ghost_value` (méthode des images, DD-042 amendement 1) | Exacte, mais exige que la BC référencée implémente `ghost_value` |
+| `Truncation` | Repli asymétrique (one-sided) aux cellules de bord | Rompt la propriété de conservation exacte de FV ([DD-042](https://github.com/biface/oxiflow/issues/100)) |
+| `GhostCell` | Délègue à `BoundaryCondition::ghost_value` (méthode des images, [DD-042](https://github.com/biface/oxiflow/issues/100) amendement 1) | Exacte, mais exige que la BC référencée implémente `ghost_value` |
  
-`check_cfl` (partagé par `fv`/`weno`) impose la condition de stabilité advective explicite `|v|·dt/dx ≤ 1` commune aux deux familles.
+La condition de stabilité advective `|s|·dt/dx ≤ 1` n'est pas contrôlée par les schémas : elle relève des intégrateurs explicites ([DA-073](https://github.com/biface/oxiflow/issues/229)). Un schéma déclare seulement la plus grande vitesse d'onde `s` de son flux (`FluxDivergenceOperator::max_wave_speed`), que `DiscretizedModel` transmet par `PhysicalModel::max_wave_speed` ; Euler explicite et RK4 refusent un pas fixe au-delà de la limite, DoPri45 réduit son pas jusqu'à elle, et les intégrateurs implicites ne contrôlent rien — voir [Solveurs explicites](Explicit-solvers).
  
 ---
  
 ## Ordonnancement de la chaîne de calculateurs
  
-À chaque appel à `build_calculator_chain`, l'ordre d'exécution des calculateurs est déterminé par un **algorithme hybride à deux chemins** (DD-009) :
+À chaque appel à `build_calculator_chain`, l'ordre d'exécution des calculateurs est déterminé par un **algorithme hybride à deux chemins** ([DD-009](https://github.com/biface/oxiflow/issues/9)) :
  
 ```mermaid
 graph TD
@@ -787,12 +808,13 @@ sequenceDiagram
 ```
 src/mesh/
 ├── mod.rs              ← trait Mesh + re-exports publics
+├── spec.rs             ← MeshSpec, description sérialisable du maillage ([#108](https://github.com/biface/oxiflow/issues/108))
 ├── structured/
 │   └── mod.rs          ← UniformGrid1D (v0.1.0)
 └── unstructured/       ← RÉSERVÉ [v0.11.0](https://github.com/biface/oxiflow/milestone/26) (J11, [DA-049](https://github.com/biface/oxiflow/issues/150)/[DD-050](https://github.com/biface/oxiflow/issues/151))
 ```
  
-Aucune API publique n'expose `dx`, `nx` ou des indices bruts <sup>[[INV-1]](#invariants-fem)</sup>. Toute référence spatiale passe par le trait `Mesh` ([Interface d'abstraction du maillage](https://github.com/biface/oxiflow/issues/7), [organisation du module de maillage](https://github.com/biface/oxiflow/issues/56)).
+Aucune API publique n'expose `dx`, `nx` ou des indices bruts <sup>[[INV-1]](#invariants-architecture)</sup>. Toute référence spatiale passe par le trait `Mesh` ([Interface d'abstraction du maillage](https://github.com/biface/oxiflow/issues/7), [organisation du module de maillage](https://github.com/biface/oxiflow/issues/56)).
  
 ---
  
@@ -811,7 +833,7 @@ Aucune API publique n'expose `dx`, `nx` ou des indices bruts <sup>[[INV-1]](#inv
  
 Les tenseurs de rang supérieur à 4 ne sont pas dans le périmètre des travaux. Ils peuvent faire l'objet d'un apport en tierce partie dans des cadres d'exécution dédiés.
  
-La façon dont un tenseur change quand les coordonnées changent appartient à `DiscreteOperator` <sup>[[INV-2]](#invariants-fem)</sup>, pas au conteneur de données. Un tenseur d'ordre 2 $D$ (une diffusivité anisotrope, par exemple, un tableau $`D_{kl}`$ dont les deux indices $k$ et $l$ parcourent les directions de l'espace) exprimé dans de nouvelles coordonnées devient
+La façon dont un tenseur change quand les coordonnées changent appartient à `DiscreteOperator` <sup>[[INV-2]](#invariants-architecture)</sup>, pas au conteneur de données. Un tenseur d'ordre 2 $D$ (une diffusivité anisotrope, par exemple, un tableau $`D_{kl}`$ dont les deux indices $k$ et $l$ parcourent les directions de l'espace) exprimé dans de nouvelles coordonnées devient
 
 ```math
 D'_{ij} = \sum_{k} \sum_{l} J_{ik} \cdot D_{kl} \cdot J_{jl}
@@ -821,20 +843,42 @@ où $`J_{ik}`$, la matrice jacobienne du changement de coordonnées, dit de comb
  
 ---
  
-## Invariants FEM
+<a name="invariants-architecture"></a>
+## Invariants d'architecture
+
+Ces huit invariants contraignent la structure du code : les traits, l'API publique et la séparation entre WHAT et HOW. Un écart se voit à la compilation ou à la revue d'API. INV-1 à INV-4 sont les garanties de compatibilité future avec la méthode des éléments finis, celles que la documentation du crate présente comme telles ; INV-5 à INV-8 sont des principes transverses que les décisions de conception ont appliqués à plusieurs reprises.
  
 | INV | Garantie | Actif depuis | À implémenter |
 |---|---|---|---|
-| INV-1 | Pas de `dx`/`nx` dans l'API publique | [v0.1.0](https://github.com/biface/oxiflow/milestone/1) | |
+| INV-1 | Pas de `dx`/`nx` dans l'API publique | [v0.1.0](https://github.com/biface/oxiflow/milestone/12) | |
 | INV-2 | Intégrateurs découplés du schéma spatial — voir [Opérateurs de discrétisation spatiale](#opérateurs-de-discrétisation-spatiale--inv-2) | [v0.5.0](https://github.com/biface/oxiflow/milestone/16) | |
 | INV-3 | Couplage inter-domaines uniquement via `CouplingOperator` | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) | |
-| INV-4 | Tous les traits publics sont object-safe | [v0.20.0](https://github.com/biface/oxiflow/milestone/19) (checkpoint J20, [DQ-063](https://github.com/biface/oxiflow/issues/165)) | |
+| INV-4 | Tous les traits publics sont object-safe | | [v0.30.0](https://github.com/biface/oxiflow/milestone/20) (J30, [DA-017](https://github.com/biface/oxiflow/issues/17)) ; point de contrôle de l'object-safety à [v0.20.0](https://github.com/biface/oxiflow/milestone/19) (J20, [DQ-063](https://github.com/biface/oxiflow/issues/165)) |
 | INV-5 | Format de système linéaire explicite — tout trait représentant un système linéaire déclare son format concret dans sa propre signature (dense, creux, bloc point-selle) ; aucune conversion implicite entre formats à l'intérieur d'un même trait — voir [Dense ou creux : un choix purement HOW](#dense-ou-creux--un-choix-purement-how) | [v0.6.0](https://github.com/biface/oxiflow/milestone/22) | |
 | INV-6 | Localité de `Mesh` — `Mesh` suppose une structure de voisinage locale ; un type sans relation de voisinage locale (base spectrale) ne doit pas implémenter `Mesh` en totalité, seules les parties réellement indépendantes de la localité via un ancêtre commun minimal | - | [v0.19.0](https://github.com/biface/oxiflow/milestone/34) (J19) |
 | INV-7 | Couplage spatial (INV-3) ≠ couplage temporel/d'opérateur — `CouplingOperator` est réservé au couplage inter-domaines ; la composition séquentielle sur un même état (splitting d'opérateurs) ou le couplage vitesse-pression sont des familles cousines, jamais portées par `CouplingOperator` | [v0.4.0](https://github.com/biface/oxiflow/milestone/15) | |
 | INV-8 | Aucune préoccupation HOW sur un type WHAT — `PhysicalModel`/`Domain`/`Scenario`/`BoundaryCondition` ne portent jamais un champ de niveau HOW (largeur de bande de Jacobien, seuil de dispatch GPU, tolérance de solveur) ; toute configuration HOW passe par la configuration du solveur | [v0.6.0](https://github.com/biface/oxiflow/milestone/22) | |
 
-Une famille distincte de cinq invariants, INV-GPU-1 à INV-GPU-5 (DD-026, [DA-026](https://github.com/biface/oxiflow/issues/73)), régit la compatibilité GPU des types de données numériques (mémoire contiguë, dimensions explicites, absence de trait objects, layout documenté, annotation `GPU-READY`) — distincte du tableau INV-1–8 ci-dessus, non fusionnée avec lui. Session du 2026-09-16 : ces cinq invariants sont en cours de regroupement sous un chapeau commun "invariants d'optimisation", aux côtés de deux familles prévues — cohérence sparse de bout en bout, et politique de dispatch parallèle partagée ([DA-048](https://github.com/biface/oxiflow/issues/140)) — pas encore appliqué à cette page. Le libellé d'INV-GPU-1 (qui nomme spécifiquement `DMatrix`/`DVector`) est également en révision : il est déjà pris en défaut par [DD-051](https://github.com/biface/oxiflow/issues/152) et [DD-057](https://github.com/biface/oxiflow/issues/159), qui s'appuient sur des tampons `SVector`/`SMatrix` à taille fixe, tout aussi contigus mais pas littéralement ces deux types. Plus largement, chaque jalon de [v0.11.0](https://github.com/biface/oxiflow/milestone/26) à [v0.20.0](https://github.com/biface/oxiflow/milestone/19) introduit de nouveaux conteneurs numériques ou points de dispatch — la compatibilité GPU, la cohérence du format sparse et la politique de dispatch parallèle partagée doivent chacune être traitées explicitement à chaque jalon, pas seulement là où un écart a déjà été trouvé.
+<a name="invariants-optimisation"></a>
+## Invariants d'optimisation
+
+Ces invariants contraignent la forme concrète des données numériques, pas la structure du code. Un écart compile et s'exécute ; il coûterait une rupture d'API le jour où les données passeraient sur un GPU. Ils ont été décidés par [DA-026](https://github.com/biface/oxiflow/issues/73), avant la feature `gpu` ([DT-045](https://github.com/biface/oxiflow/issues/128)), pour qu'aucune structure publiée avant le GPU n'ait à changer pour devenir transférable.
+
+| INV | Garantie | Actif depuis |
+|---|---|---|
+| INV-GPU-1 | Mémoire contiguë — les buffers numériques (vecteurs d'état, matrices de flux, matrices de rigidité) sont des stockages denses contigus : `DVector`/`DMatrix`, ou les `SVector`/`SMatrix` de taille fixe pour les petits buffers par nœud ([DD-051](https://github.com/biface/oxiflow/issues/152), [DD-057](https://github.com/biface/oxiflow/issues/159)) ; les conteneurs d'orchestration (`Vec<Box<dyn PhysicalModel>>`, les tables indexées de `MultiDomainState`) en sont exemptés | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+| INV-GPU-2 | Dimensions explicites — toute structure qui porte un buffer numérique expose ses dimensions (nœuds, composantes, forme) à part ; un shader ne peut pas les déduire de la taille brute d'un buffer | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+| INV-GPU-3 | Pas de trait objects dans le cœur numérique — `Box<dyn …>`, `Arc<dyn …>` et références sont admis dans les couches d'orchestration, jamais dans un buffer de calcul | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+| INV-GPU-4 | Layout mémoire documenté — le layout column-major de `nalgebra` (WGSL est row-major) est indiqué dans la rustdoc de chaque structure candidate ; une transposition éventuelle se fait à la frontière GPU, jamais dans le type de données | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+| INV-GPU-5 | Annotation `GPU-READY` — `// GPU-READY: bytemuck::Pod candidate` sur chaque type destiné à être transféré, contrat de conception et non dépendance de compilation | [v0.3.0](https://github.com/biface/oxiflow/milestone/14) |
+
+**Revue d'optimisation.** Toute décision qui introduit un nouveau conteneur numérique ou un nouveau site de dispatch, à chaque jalon de [v0.11.0](https://github.com/biface/oxiflow/milestone/26) à [v0.20.0](https://github.com/biface/oxiflow/milestone/19), consigne une revue en trois points ([DQ-047](https://github.com/biface/oxiflow/issues/132), amendement 1) :
+
+1. les cinq invariants ci-dessus ;
+2. la compatibilité avec le chemin creux : le nouveau système linéaire déclare son format, dense, en bande ou par blocs, comme l'exige [INV-5](#invariants-architecture) ;
+3. le dispatch : dispatch GPU ([DT-045](https://github.com/biface/oxiflow/issues/128)), et dispatch parallèle CPU selon les principes de [DA-048](https://github.com/biface/oxiflow/issues/140) : le seuil est un réglage côté HOW du site qui l'utilise ([INV-8](#invariants-architecture)), chaque format garde son propre site de dispatch (INV-5).
+
+Le choix entre une résolution dense et une résolution en bande se partage donc en deux : déclarer le format relève de l'architecture (INV-5), le choisir selon la taille relève d'un réglage d'optimisation (`sparse_threshold`, `jacobian_bandwidth`, voir [Dense ou creux](#dense-ou-creux--un-choix-purement-how)).
  
 ---
  
