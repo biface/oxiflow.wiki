@@ -72,10 +72,11 @@ None of them is implemented; they will be added to oxiflow if a development need
 | Type | Role |
 |---|---|
 | `Domain` | one region: an identifier, a `PhysicalModel`, a `Mesh`, boundary conditions |
-| `DomainId` | the identifier of a domain, a name compared by value |
+| `DomainId` | the identifier of a domain, a name compared by value, unique within a scenario |
 | `Scenario::multi(domains)` | a scenario with several domains; `with_coupling` adds a coupling |
 | `Interface` | the source domain, read by a coupling, and the target domain, written by it, with an optional label |
 | `CouplingOperator` | the trait of a coupling: `apply(states, ctx, interface)` returns the updated set of states; `interface()` names its interface; it declares its context needs through `RequiresContext` |
+| `CouplingContext` | the context a coupling receives: one `ComputeContext` per side of its interface, `source()` and `target()`, with the time and the step they share, `time()` and `time_step()` ([DA-011](https://github.com/biface/oxiflow/issues/11) amendment 1) |
 | `PhysicalQuantity` | what a field is: `Concentration { component }`, `Temperature`, `Pressure`, `Velocity { component }`, `Custom { name, component }` ([DD-010](https://github.com/biface/oxiflow/issues/10)) |
 | `MultiDomainState` | every domain's state, keyed by the pair (`DomainId`, `PhysicalQuantity`); `get`, `set`, `iter`; serialisable with the `serde` feature |
 | `MultiDomainOrchestrator` | the driver: one `SteppableSolver` and one `PhysicalQuantity` per domain (`with_domain`) |
@@ -100,7 +101,7 @@ flowchart LR
 `MultiDomainOrchestrator::run(&scenario, &config)` first calls `Scenario::validate`, checks that every domain has a solver and a quantity, and builds one calculator chain from the requirements of every domain and every coupling. Then, at each step from $t$ to $t + \Delta t$:
 
 1. **Phase 1, the domains.** Every domain takes one step with its own solver, reading only the state at $t$; each solver follows its own order (calculators, boundary conditions, physics). The computations are independent: with the `parallel` feature they run in parallel once the total number of nodes reaches the orchestrator's threshold (5,000 by default, `with_parallel_threshold` to change it; see [Dispatch abaques](Dispatch-abaques#orchestrator)). The results are then written back in sequence.
-2. **Phase 2, the couplings.** Each coupling is applied in its order of declaration to the set of states, each one seeing the result of the previous one. The context handed to a coupling holds the time $t + \Delta t$ and the step $\Delta t$.
+2. **Phase 2, the couplings.** Each coupling is applied in its order of declaration to the set of states, each one seeing the result of the previous one. Before each coupling, the orchestrator computes the variables the coupling requires on the current state of each side of its interface, that is after the couplings declared before it, and hands them over in a `CouplingContext` at the time $t + \Delta t$ with the step $\Delta t$ ([#231](https://github.com/biface/oxiflow/issues/231)).
 3. **Guard.** Every domain's state is checked for NaN and infinities; a non-finite value stops the run with `SolverDivergence`.
 4. **Save** every `save_every` steps.
 
@@ -121,7 +122,7 @@ impl RequiresContext for MassTransfer {
 }
 
 impl CouplingOperator for MassTransfer {
-    fn apply(&self, states: &MultiDomainState, ctx: &ComputeContext, interface: &Interface)
+    fn apply(&self, states: &MultiDomainState, ctx: &CouplingContext, interface: &Interface)
         -> Result<MultiDomainState, OxiflowError>
     {
         let quantity = PhysicalQuantity::concentration();
@@ -154,6 +155,24 @@ impl CouplingOperator for MassTransfer {
 
 The contract: `apply` never changes the entries of the source domain; it returns the whole set of states, which replaces the previous one. The two domains need not have the same number of nodes: the coupling decides which nodes face each other (here, node by node, so the example assumes equal sizes).
 
+### Reading calculator values
+
+A coupling that needs more than the states, a gradient for instance, declares it like a model does, and reads it on the side it concerns:
+
+```rust
+impl RequiresContext for SlopeExchange {
+    fn required_variables(&self) -> Vec<ContextVariable> {
+        vec![ContextVariable::SpatialGradient { dimension: 0, component: None }]
+    }
+}
+
+// in apply:
+let source_slope = ctx.source().gradient(0)?; // computed on the source domain's state
+let target_slope = ctx.target().gradient(0)?; // computed on the target domain's state
+```
+
+A calculator is evaluated on one domain's state, and a coupling reads two domains: each side therefore has its own context. Only the calculators that provide what the coupling requires run, with the calculators these depend on; a coupling that requires nothing gets two contexts without calculator values, at no cost. The calculators are those registered in `OrchestratorConfig` with `with_calculator`. To test a coupling on its own, `CouplingContext::new(t, dt)` builds an empty context, and `source_mut()` and `target_mut()` let the test insert the values the orchestrator would compute.
+
 ### Assembling the run
 
 ```rust
@@ -173,7 +192,7 @@ let result = orchestrator.run(&scenario, &config)?;
 
 | Situation | Error |
 |---|---|
-| scenario without domain, empty mesh, initial state of the wrong size | `InvalidDomain` |
+| scenario without domain, two domains with the same identifier, an interface that names a domain the scenario does not hold ([#230](https://github.com/biface/oxiflow/issues/230)), empty mesh, initial state of the wrong size | `InvalidDomain` |
 | domain with no solver or no quantity registered in the orchestrator | `InvalidDomain` |
 | step control other than `StepControl::Fixed`, `t_end` not after `t_start` | `InvalidDomain` |
 | a requirement of a domain or a coupling with no calculator | `MissingCalculator` |
@@ -185,16 +204,14 @@ let result = orchestrator.run(&scenario, &config)?;
 ## Limits
 
 - **One common step, fixed.** Every domain advances with the same $\Delta t$, and only `StepControl::Fixed` is accepted ([DA-031](https://github.com/biface/oxiflow/issues/82)).
-- **One calculator chain for all domains.** A calculator holds one mesh, so domains on different meshes cannot each have their own coefficient or derivative of the same name; per-domain calculators come with [#210](https://github.com/biface/oxiflow/issues/210), at [v0.11.0](https://github.com/biface/oxiflow/milestone/26) [J11].
-- **A coupling's context holds the time and the step only.** Values it would need from a calculator have to be computed inside the coupling.
-- **Unique identifiers are the caller's responsibility.** `Scenario::multi` does not refuse two domains with the same identifier; the orchestrator keys its solvers and states by identifier, so the second would replace the first.
+- **One calculator chain for all domains.** A calculator holds one mesh, so domains on different meshes cannot each have their own coefficient or derivative of the same name, and both sides of a coupling are computed with these shared calculators; per-domain calculators come with [#210](https://github.com/biface/oxiflow/issues/210), at [v0.11.0](https://github.com/biface/oxiflow/milestone/26) [J11], and will feed each side of a coupling without a change to `CouplingOperator`.
 - **No export of a multi-domain result.** `write_vtk` and the snapshot work on a single-domain result; a `MultiDomainState` is serialisable with the `serde` feature.
 
 ## Where to go next
 
 - [Temporal integration](Temporal-integration#composing-domains-multi-domain-coupling) — the coupled time loop in short
 - [Example: lahar–lake](Example-lahar-lake-wave#English) — two domains, two integrators, one coupling
-- [Architecture](Architecture#scenario--from-single-domain-to-multi-domain) — `Scenario`, `SteppableSolver` and the invariant INV-3
+- [Architecture](Architecture#scenario-md-sd) — `Scenario`, `SteppableSolver` and the invariant INV-3
 - [Dispatch abaques](Dispatch-abaques#orchestrator) — when the parallel phase pays off
 - [Context calculators](Context-calculators#English) — the chain shared by the domains
 
@@ -274,10 +291,11 @@ Aucune n'est implémentée ; elles seront ajoutées à oxiflow si un développem
 | Type | Rôle |
 |---|---|
 | `Domain` | une région : un identifiant, un `PhysicalModel`, un `Mesh`, des conditions aux limites |
-| `DomainId` | l'identifiant d'un domaine, un nom comparé par valeur |
+| `DomainId` | l'identifiant d'un domaine, un nom comparé par valeur, unique dans un scénario |
 | `Scenario::multi(domains)` | un scénario à plusieurs domaines ; `with_coupling` ajoute un couplage |
 | `Interface` | le domaine source, lu par un couplage, et le domaine cible, écrit par lui, avec une étiquette facultative |
 | `CouplingOperator` | le trait d'un couplage : `apply(states, ctx, interface)` renvoie l'ensemble des états mis à jour ; `interface()` nomme son interface ; il déclare ses besoins de contexte par `RequiresContext` |
+| `CouplingContext` | le contexte que reçoit un couplage : un `ComputeContext` par côté de son interface, `source()` et `target()`, avec l'instant et le pas qu'ils partagent, `time()` et `time_step()` ([DA-011](https://github.com/biface/oxiflow/issues/11) amendement 1) |
 | `PhysicalQuantity` | ce qu'est un champ : `Concentration { component }`, `Temperature`, `Pressure`, `Velocity { component }`, `Custom { name, component }` ([DD-010](https://github.com/biface/oxiflow/issues/10)) |
 | `MultiDomainState` | l'état de chaque domaine, indexé par le couple (`DomainId`, `PhysicalQuantity`) ; `get`, `set`, `iter` ; sérialisable avec la feature `serde` |
 | `MultiDomainOrchestrator` | le pilote : un `SteppableSolver` et une `PhysicalQuantity` par domaine (`with_domain`) |
@@ -302,7 +320,7 @@ flowchart LR
 `MultiDomainOrchestrator::run(&scenario, &config)` appelle d'abord `Scenario::validate`, vérifie que chaque domaine a un solveur et une grandeur, et construit une seule chaîne de calculateurs à partir des besoins de tous les domaines et de tous les couplages. Puis, à chaque pas de $t$ à $t + \Delta t$ :
 
 1. **Phase 1, les domaines.** Chaque domaine fait un pas avec son propre solveur, en ne lisant que l'état en $t$ ; chaque solveur suit son propre ordre (calculateurs, conditions aux limites, physique). Les calculs sont indépendants : avec la feature `parallel`, ils s'exécutent en parallèle dès que le nombre total de nœuds atteint le seuil de l'orchestrateur (5 000 par défaut, `with_parallel_threshold` pour le changer ; voir [Abaques de dispatch](Dispatch-abaques#orchestrator-1)). Les résultats sont ensuite écrits en séquence.
-2. **Phase 2, les couplages.** Chaque couplage est appliqué dans son ordre de déclaration à l'ensemble des états, chacun voyant le résultat du précédent. Le contexte remis à un couplage contient l'instant $t + \Delta t$ et le pas $\Delta t$.
+2. **Phase 2, les couplages.** Chaque couplage est appliqué dans son ordre de déclaration à l'ensemble des états, chacun voyant le résultat du précédent. Avant chaque couplage, l'orchestrateur calcule les variables que le couplage requiert sur l'état courant de chaque côté de son interface, donc après les couplages déclarés avant lui, et les lui remet dans un `CouplingContext` à l'instant $t + \Delta t$ avec le pas $\Delta t$ ([#231](https://github.com/biface/oxiflow/issues/231)).
 3. **Garde.** L'état de chaque domaine est contrôlé contre les NaN et les infinis ; une valeur non finie arrête le calcul sur `SolverDivergence`.
 4. **Sauvegarde** tous les `save_every` pas.
 
@@ -323,7 +341,7 @@ impl RequiresContext for MassTransfer {
 }
 
 impl CouplingOperator for MassTransfer {
-    fn apply(&self, states: &MultiDomainState, ctx: &ComputeContext, interface: &Interface)
+    fn apply(&self, states: &MultiDomainState, ctx: &CouplingContext, interface: &Interface)
         -> Result<MultiDomainState, OxiflowError>
     {
         let quantity = PhysicalQuantity::concentration();
@@ -356,6 +374,24 @@ impl CouplingOperator for MassTransfer {
 
 Le contrat : `apply` ne modifie jamais les entrées du domaine source ; il renvoie l'ensemble complet des états, qui remplace le précédent. Les deux domaines n'ont pas besoin du même nombre de nœuds : c'est le couplage qui décide quels nœuds se font face (ici nœud à nœud, l'exemple suppose donc des tailles égales).
 
+### Lire des valeurs de calculateurs
+
+Un couplage qui a besoin de plus que les états, un gradient par exemple, le déclare comme le fait un modèle, et le lit du côté qui le concerne :
+
+```rust
+impl RequiresContext for SlopeExchange {
+    fn required_variables(&self) -> Vec<ContextVariable> {
+        vec![ContextVariable::SpatialGradient { dimension: 0, component: None }]
+    }
+}
+
+// dans apply :
+let source_slope = ctx.source().gradient(0)?; // calculé sur l'état du domaine source
+let target_slope = ctx.target().gradient(0)?; // calculé sur l'état du domaine cible
+```
+
+Un calculateur s'évalue sur l'état d'un domaine, et un couplage lit deux domaines : chaque côté a donc son propre contexte. Seuls s'exécutent les calculateurs qui fournissent ce que le couplage requiert, avec ceux dont ils dépendent ; un couplage qui ne requiert rien reçoit deux contextes sans valeur de calculateur, sans aucun coût. Les calculateurs sont ceux qu'enregistre `OrchestratorConfig` par `with_calculator`. Pour tester un couplage seul, `CouplingContext::new(t, dt)` construit un contexte vide, et `source_mut()` et `target_mut()` permettent au test d'y insérer les valeurs que calculerait l'orchestrateur.
+
 ### Assembler le calcul
 
 ```rust
@@ -375,7 +411,7 @@ let result = orchestrator.run(&scenario, &config)?;
 
 | Situation | Erreur |
 |---|---|
-| scénario sans domaine, maillage vide, état initial de mauvaise taille | `InvalidDomain` |
+| scénario sans domaine, deux domaines de même identifiant, une interface qui cite un domaine absent du scénario ([#230](https://github.com/biface/oxiflow/issues/230)), maillage vide, état initial de mauvaise taille | `InvalidDomain` |
 | domaine sans solveur ou sans grandeur enregistrés dans l'orchestrateur | `InvalidDomain` |
 | contrôle du pas autre que `StepControl::Fixed`, `t_end` pas après `t_start` | `InvalidDomain` |
 | un besoin d'un domaine ou d'un couplage sans calculateur | `MissingCalculator` |
@@ -387,15 +423,13 @@ let result = orchestrator.run(&scenario, &config)?;
 ## Limites
 
 - **Un pas commun, fixe.** Tous les domaines avancent avec le même $\Delta t$, et seul `StepControl::Fixed` est accepté ([DA-031](https://github.com/biface/oxiflow/issues/82)).
-- **Une seule chaîne de calculateurs pour tous les domaines.** Un calculateur porte un seul maillage, si bien que des domaines sur des maillages différents ne peuvent pas avoir chacun leur propre coefficient ou leur propre dérivée sous le même nom ; les calculateurs par domaine viennent avec [#210](https://github.com/biface/oxiflow/issues/210), à [v0.11.0](https://github.com/biface/oxiflow/milestone/26) [J11].
-- **Le contexte d'un couplage ne contient que l'instant et le pas.** Les valeurs qu'il demanderait à un calculateur doivent se calculer dans le couplage.
-- **L'unicité des identifiants est à la charge de l'appelant.** `Scenario::multi` ne refuse pas deux domaines de même identifiant ; l'orchestrateur range ses solveurs et ses états par identifiant, si bien que le second remplacerait le premier.
+- **Une seule chaîne de calculateurs pour tous les domaines.** Un calculateur porte un seul maillage, si bien que des domaines sur des maillages différents ne peuvent pas avoir chacun leur propre coefficient ou leur propre dérivée sous le même nom, et les deux côtés d'un couplage sont calculés avec ces calculateurs partagés ; les calculateurs par domaine viennent avec [#210](https://github.com/biface/oxiflow/issues/210), à [v0.11.0](https://github.com/biface/oxiflow/milestone/26) [J11], et alimenteront chaque côté d'un couplage sans changement de `CouplingOperator`.
 - **Pas d'export d'un résultat multi-domaines.** `write_vtk` et l'instantané travaillent sur un résultat mono-domaine ; un `MultiDomainState` est sérialisable avec la feature `serde`.
 
 ## Pour aller plus loin
 
 - [Intégration temporelle](Temporal-integration#composer-des-domaines--le-couplage-multi-domaines) — la boucle en temps couplée en bref
 - [Exemple : lahar–lac](Example-lahar-lake-wave#French) — deux domaines, deux intégrateurs, un couplage
-- [Architecture](Architecture#scenario--du-domaine-unique-au-multi-domaine) — `Scenario`, `SteppableSolver` et l'invariant INV-3
+- [Architecture](Architecture#scenario-md-sd-fr) — `Scenario`, `SteppableSolver` et l'invariant INV-3
 - [Abaques de dispatch](Dispatch-abaques#orchestrator-1) — quand la phase parallèle devient rentable
 - [Calculateurs de contexte](Context-calculators#French) — la chaîne partagée par les domaines

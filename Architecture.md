@@ -7,6 +7,25 @@
  
 ---
  
+## Where each part is documented
+
+This page describes the structure of oxiflow and the contracts between its parts. Each part has its own page, which sets out the problem it addresses, the theory, the choices made and the other options, then what oxiflow implements.
+
+| Part | Modules | Page |
+|---|---|---|
+| Physical models and the canonical form | `model` | [Physical domains and equations](Physical-equations#English) |
+| Context calculators, prescribed initial state | `context`, `context::calculators` | [Context calculators](Context-calculators#English) |
+| Boundary conditions | `boundary` | [Boundary conditions](Boundary-conditions#English) |
+| Spatial schemes | `operators` | [Spatial integrators](Spatial-integrators#English) |
+| Time integration | `solver::methods` | [Temporal integration](Temporal-integration#English), then [Explicit solvers](Explicit-solvers#English), [Implicit solvers](Implicit-solvers#English) and [Solving machinery](Solving-machinery#English) |
+| Multi-domain runs and coupling | `coupling`, `solver::orchestrator`, `context::state` | [Multi-domain runs and coupling](Multi-domain-coupling#English) |
+| Snapshots, VTK export, specifications | `solver::snapshot`, `solver::spec`, the `spec` module of `mesh`, `model`, `boundary` and `operators` | [Persistence and configuration](Persistence-and-configuration#English) |
+| Vector fields, GPU readiness | `context::value` (`VectorField`), `solver::gpu` | [Vector fields and GPU readiness](Vector-fields-and-GPU#English) |
+| Parallel dispatch thresholds | `solver::parallel` | [Dispatch abaques](Dispatch-abaques#English) |
+| Worked cases | `examples/` | [Reference examples](Reference-examples#English) |
+ 
+---
+ 
 ## Separation: What and how…
  
 The oxiflow development model enforces a strict three-pole separation. Its motivation is a single requirement, not an abstract preference: **a physical model must be strictly independent of the numerical method that resolves it.** The same `PhysicalModel` — chromatography, heat transfer, whatever the domain — must run unchanged under `ForwardEulerSolver`, `BackwardEulerSolver`, `RK4Solver`, or any future integrator, without either side knowing about the other. This single requirement is what forces the architecture apart into three core components (one that computes the physics, one that resolves it numerically, one that supplies context) and two linking elements (one declaring *what* problem is being solved, one declaring *how* it is being resolved), rather than a single monolithic type: fusing model and solver would silently forbid ever swapping the resolution method for a given physics.
@@ -67,7 +86,7 @@ graph TD
 It declares the variables it needs (trait `RequiresContext`) and computes the time derivative $∂u/∂t$ at each time step via `compute_physics()`. Two concrete forms exist: a direct implementation of a physical domain (chromatography, heat transfer, etc.), or `DiscretizedModel<Op>` — an adapter that wires a spatial scheme (FV, WENO) into `compute_physics()` unchanged (see [Spatial discretization operators](#spatial-discretization-operators--inv-2) below).
  
 **`ContextCalculator`** — The context provider.
-It produces a `ContextValue` (scalar, vector, nodal field…) from the current simulation state. Calculators are chained by the solver in a determined execution order: each calculator may depend on the result of another. See [Calculator chain ordering](#calculator-chain-ordering) below.
+It produces a `ContextValue` (scalar, vector, nodal field…) from the current simulation state. Calculators are chained by the solver in a determined execution order: each calculator may depend on the result of another. See [Calculator chain ordering](#calculator-chain-ordering) below, and [Context calculators](Context-calculators#English) for the calculators of the crate.
  
 **`Solver`** — The orchestrator.
 It receives a `Scenario` and a `SolverConfiguration`, runs the time loop, and produces a `SimulationResult`. It has no knowledge of the physics: it only knows in what order to call the components.
@@ -82,19 +101,20 @@ Groups the time configuration (`TimeConfiguration`), the choice of integrator (`
  
 ---
  
-## Scenario — from single-domain to multi-domain
+<a name="scenario-md-sd"></a>
+## Scenario — multi-domain (MD) or single-domain (SD)
  
-`Scenario` is designed for multi-domain from the very first milestone. The single-domain case ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) is the degenerate case: a single `Domain` in the vector. Domain coupling <sup>[[INV-3]](#architecture-invariants)</sup> is introduced from v0.3.0 onwards.
+`Scenario` is designed for multi-domain (MD) runs from the very first milestone. A single-domain (SD) run ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) is the degenerate case: a single `Domain` in the vector, with no coupling. One type covers both, so the solvers, the validation and the result types do not split into SD and MD variants. Domain coupling <sup>[[INV-3]](#architecture-invariants)</sup> is introduced from v0.3.0 onwards.
  
 ```
 Scenario
 ├── domains: Vec<Domain>           ← 1 domain at v0.1.0, N domains from v0.3.0
 │   └── Domain
-│       ├── id: DomainId           ← unique identifier (Hash + Eq)
+│       ├── id: DomainId           ← unique within the scenario (checked)
 │       ├── model: Box<dyn PhysicalModel>
 │       ├── mesh:  Box<dyn Mesh>
 │       └── boundary_conditions    Vec<Box<dyn BoundaryCondition>> (v0.2.0)
-├── couplings: Vec<CouplingOp>     (delivered v0.3.0, INV-3)
+├── couplings: Vec<Box<dyn CouplingOperator>>  (delivered v0.3.0, INV-3)
 ├── interfaces: Vec<Interface>     (delivered v0.3.0)
 └── t_start: f64
 ```
@@ -113,12 +133,15 @@ sequenceDiagram
     loop each synchronised step dt
         O->>D1: step() — calculators → BCs → compute_physics → integrate
         O->>D2: step() — calculators → BCs → compute_physics → integrate
-        O->>COP: apply(MultiDomainState, ctx, interface)
+        O->>O: CouplingContext — required variables on each side
+        O->>COP: apply(MultiDomainState, CouplingContext, interface)
         note over COP: reads source, writes target only — never modifies source
     end
 ```
  
 Each domain fully advances through its own [contractual execution order](#contractual-execution-order) *before* any coupling happens — coupling never interleaves with a single domain's own calculators/BCs/physics/integration sequence, it acts strictly between completed steps.
+
+Before each coupling, the orchestrator computes the variables the coupling requires on the current state of each side of its interface, after the couplings declared before it, and hands them over in a `CouplingContext`, read through `source()` and `target()` ([DA-011](https://github.com/biface/oxiflow/issues/11) amendment 1, [#231](https://github.com/biface/oxiflow/issues/231)). The calculators are those shared by all domains. The coupled time loop, how to write a coupling and the limits of this first version are in [Multi-domain runs and coupling](Multi-domain-coupling#English).
  
 ### Multi-domain orchestration — `SteppableSolver` and `MultiDomainOrchestrator` (step() primitive and orchestrator)
  
@@ -130,9 +153,9 @@ Instead, two pieces sit on top of the existing single-domain solvers, both addit
 - **`MultiDomainOrchestrator`** associates one `Box<dyn SteppableSolver>` per domain, advances every domain by one step with its own solver, assembles the result into a `MultiDomainState`, then invokes every registered `CouplingOperator` (declaration order) before the next step.
 **v1 scope: `dt` is synchronised across all domains.** Per-domain `dt` (multirate / sub-cycling) — interface time interpolation, coupling stability — is a substantially harder problem, deliberately deferred until a concrete case requires it.
  
-**Requirement aggregation.** `Scenario::context_requirements()` walks all domains, collects `required_variables()` from each physical model (and, from v0.2.0, from each boundary condition), and deduplicates. The solver verifies that the calculators supplied in `SolverConfiguration` cover all requirements before starting the loop.
+**Requirement aggregation.** `Scenario::context_requirements()` walks all domains and couplings, collects `required_variables()` from each physical model, each boundary condition (from v0.2.0) and each coupling, and deduplicates. The solver verifies that the calculators supplied in `SolverConfiguration` cover all requirements when it builds the calculator chain, before starting the loop: a requirement no calculator provides stops the run with `MissingCalculator`.
  
-**Validation.** `Scenario::validate()` detects inconsistencies before execution: incompatible meshes, duplicate domain identifiers, unmet context requirements. An explicit `OxiflowError` is returned to the caller rather than silently incorrect results.
+**Validation.** `Scenario::validate()` detects inconsistencies before execution; every solver and the orchestrator call it before the first step. It refuses with `OxiflowError::InvalidDomain` a scenario without a domain, two domains with the same identifier, a coupling interface that names a domain the scenario does not hold ([#230](https://github.com/biface/oxiflow/issues/230)), an empty mesh, and an initial state whose number of rows differs from the number of nodes; `Scenario::multi` already refuses a duplicated identifier. Meshes are not compared between domains: a coupling decides which nodes face each other. An explicit `OxiflowError` is returned to the caller rather than silently incorrect results.
  
 **Ergonomic helpers.**
 Unifying single- and multi-domain scenarios into one type avoids the need for a separate `MultiDomainScenario` struct and eliminates a breaking API change at v0.3.0. The initial implementation cost is marginally higher, but pays off across subsequent milestones. Helper functions cover common single-domain usage without verbosity:
@@ -185,7 +208,7 @@ pub enum IntegratorSpec {
 }
 ```
  
-`IntegratorSpec` exists specifically because it is serialisable (`serde`) — a scenario's numerical configuration can be described in a config file and deserialised straight into a running solver, rather than assembled by hand through builder calls. Only the implicit integrators have one, behind the `sparse` feature: without it their dense path takes no parameter. `Euler`, `RK4` and `DoPri45` are built without parameters (the tolerances of `DoPri45` belong to `StepControl::Adaptive`, in `TimeConfiguration`). The operator-splitting solver is assembled from sub-solvers, which are trait objects and cannot be deserialised, so it has no spec either. The sparse backend named by a spec is always `FaerSparseSolver`, for the same reason.
+`IntegratorSpec` exists specifically because it is serialisable (`serde`) — a scenario's numerical configuration can be described in a config file and deserialised straight into a running solver, rather than assembled by hand through builder calls. Only the implicit integrators have one, behind the `sparse` feature: without it their dense path takes no parameter. `Euler`, `RK4` and `DoPri45` are built without parameters (the tolerances of `DoPri45` belong to `StepControl::Adaptive`, in `TimeConfiguration`). The operator-splitting solver is assembled from sub-solvers, which are trait objects and cannot be deserialised, so it has no spec either. The sparse backend named by a spec is always `FaerSparseSolver`, for the same reason. The WHAT side has its own specifications, which build a `Domain` from a file: see [Persistence and configuration](Persistence-and-configuration#a-domain-described-in-a-file).
  
 ### Dense or sparse: a HOW-only choice
  
@@ -212,7 +235,7 @@ The dense/sparse dispatch above stays entirely agnostic to this loop — a Newto
  
 ### GPU dispatch — the same HOW discipline, down to the hardware
  
-`src/solver/gpu/`, gated behind the `gpu` feature, extends the same posture one level further: which *hardware* executes the linear algebra is resolved entirely on the HOW side, never touching `PhysicalModel`/`Domain`/`Scenario`. Backend selection (`wgpu`, restricted to Vulkan/Metal/DX12 — no browser/mobile targets), dispatch (always active once the feature is compiled in — the flag itself is the opt-in, unlike the runtime-configurable `parallel_threshold`), and adapter acquisition (automatic, blocking, an explicit `OxiflowError::GpuUnavailable` on failure rather than a silent CPU fallback) are all fixed at the solver-configuration boundary — symmetrically to `jacobian_bandwidth`/`sparse_threshold` above.
+`src/solver/gpu/`, gated behind the `gpu` feature, extends the same posture one level further: which *hardware* executes the linear algebra is resolved entirely on the HOW side, never touching `PhysicalModel`/`Domain`/`Scenario`. Backend selection (`wgpu`, restricted to Vulkan/Metal/DX12 — no browser/mobile targets), dispatch (always active once the feature is compiled in — the flag itself is the opt-in, unlike the runtime-configurable `parallel_threshold`), and adapter acquisition (automatic, blocking, an explicit `OxiflowError::GpuUnavailable` on failure rather than a silent CPU fallback) are all fixed at the solver-configuration boundary — symmetrically to `jacobian_bandwidth`/`sparse_threshold` above. What a buffer must look like to be uploaded, and why this backend was chosen, are in [Vector fields and GPU readiness](Vector-fields-and-GPU#gpu-readiness).
  
 ---
  
@@ -297,9 +320,11 @@ Recommended priority ranges:
  
 | Range | Purpose |
 |---|---|
-| 0–49 | System variables (`Time`, `TimeStep`) — injected directly by the solver |
-| 50–99 | External data providers (experimental conditions, physical constants) |
-| 100+ | Derived quantities (default) |
+| 0–49 | Values that read nothing but the state or the time: the system variables (`Time`, `TimeStep`, injected directly by the solver, or provided by `TimeCalculator`/`TimeStepCalculator` at 0) and the finite-difference derivatives of the state (`FDGradientCalculator`, `FDLaplacianCalculator`, at 10) |
+| 50–99 | External data providers (experimental conditions, physical constants): `ExternalTabulated`, `CoefficientField` |
+| 100+ | Derived quantities (default): `TrapezoidalIntegral` |
+
+What each of these calculators computes is in [Context calculators](Context-calculators#English).
  
 ### Kahn path (topological sort)
  
@@ -312,7 +337,7 @@ When at least one calculator declares a non-empty `depends_on()`, Kahn's algorit
 ```mermaid
 graph LR
     TC["TimeCalculator\npriority: 0"]
-    GC["GradientCalculator\npriority: 100\ndepends_on: []"]
+    GC["GradientCalculator\npriority: 10\ndepends_on: []"]
     FC["FluxCalculator\npriority: 150\ndepends_on: [Gradient]"]
     PM["PhysicalModel\nreads context"]
  
@@ -335,22 +360,43 @@ The working limit is therefore **n ≤ 100 calculators**. Beyond this threshold,
  
 ## Contractual execution order
  
-At each time step, the following order is mandatory. Deviating from it produces silently incorrect results:
- 
+The following order is mandatory. Deviating from it produces silently incorrect results: a boundary condition applied after the calculators leaves them reading an unconstrained state, a derivative left free at a constrained node lets the integrator move it. The order works at two levels, because an integrator evaluates $`\partial u / \partial t`$ more than once per step: once for Forward Euler, at every stage of a Runge–Kutta method, at every Newton iteration of an implicit method ([DD-070](https://github.com/biface/oxiflow/issues/200)).
+
+**At each evaluation of $`\partial u / \partial t`$:**
+
+1. the calculators that provide what the boundary conditions require, with the calculators these depend on;
+2. the boundary conditions, applied to the state being evaluated;
+3. the other calculators, in the order of the chain, which therefore read the constrained state;
+4. `compute_physics(u, ctx)`;
+5. the derivative set to zero at the nodes the boundary conditions declare, so that neither the integrator nor a Newton iteration moves them.
+
+**At each step:**
+
+1. an explicit integrator checks its step against the advective limit, derived from the wave speed the model declares on the state at the start of the step and computed with the first evaluation ([DA-073](https://github.com/biface/oxiflow/issues/229)): Forward Euler and RK4 refuse a larger fixed step, DoPri45 shortens its step; implicit integrators do not check;
+2. the integrator combines its evaluations into the state at $t + \Delta t$;
+3. the boundary conditions are applied to that state, at $t + \Delta t$;
+4. in a multi-domain run, once every domain has taken its step, the couplings, in declaration order;
+5. `check_finite`: a NaN or an infinite value stops the run with `SolverDivergence`;
+6. the state is saved every `save_every` steps.
+
+The initial state goes through step 3 before it is saved, so every saved state satisfies the boundary conditions.
+
 ```mermaid
-sequenceDiagram
-    participant S as Solver
-    participant CTX as ComputeContext
-    participant BC as Boundary conditions (v0.2.0)
-    participant M as PhysicalModel
-    participant I as Integrator
- 
-    loop each step dt
-        S->>CTX: calculators → topological order
-        S->>BC: apply(u, ctx)
-        S->>M: compute_physics(u, ctx) → du/dt
-        S->>I: integrate(du/dt, dt) → u_next
+flowchart TD
+    S["state u at t"] --> A["explicit integrators:\nadvective check (DA-073)"]
+    A --> E
+    subgraph E["each evaluation of du/dt"]
+        direction TB
+        E1["calculators for the BCs"] --> E2["boundary conditions"]
+        E2 --> E3["other calculators"]
+        E3 --> E4["compute_physics(u, ctx)"]
+        E4 --> E5["du/dt = 0 at constrained nodes"]
     end
+    E --> I["integrator combines → u at t + dt"]
+    I --> B["boundary conditions at t + dt"]
+    B --> C["MD only: couplings, in declaration order"]
+    C --> F["check_finite"]
+    F --> V["save every save_every steps"]
 ```
  
 `compute_physics()` is called uniformly regardless of which spatial family produced it: an FD-based model reads pre-computed gradients from `ctx` (populated by a `DiscreteOperator`-backed calculator, invisible at this call site), while an FV/WENO-based model *is* a `DiscretizedModel<Op>` computing `∇·F` directly inside `compute_physics()` itself. The solver never distinguishes the two.
@@ -453,6 +499,25 @@ See [GitHub issues — type: decision](https://github.com/biface/oxiflow/issues?
  
 ---
  
+## Où chaque partie est documentée
+
+Cette page décrit la structure d'oxiflow et les contrats entre ses parties. Chaque partie a sa propre page, qui expose le problème traité, la théorie, les choix faits et les autres options, puis ce qu'oxiflow implémente.
+
+| Partie | Modules | Page |
+|---|---|---|
+| Modèles physiques et forme canonique | `model` | [Domaines physiques et équations](Physical-equations#French) |
+| Calculateurs de contexte, état initial imposé | `context`, `context::calculators` | [Calculateurs de contexte](Context-calculators#French) |
+| Conditions aux limites | `boundary` | [Conditions aux limites](Boundary-conditions#French) |
+| Schémas spatiaux | `operators` | [Intégrateurs spatiaux](Spatial-integrators#French) |
+| Intégration temporelle | `solver::methods` | [Intégration temporelle](Temporal-integration#French), puis [Solveurs explicites](Explicit-solvers#French), [Solveurs implicites](Implicit-solvers#French) et [Machinerie de résolution](Solving-machinery#French) |
+| Calculs multi-domaines et couplage | `coupling`, `solver::orchestrator`, `context::state` | [Calculs multi-domaines et couplage](Multi-domain-coupling#French) |
+| Instantanés, export VTK, spécifications | `solver::snapshot`, `solver::spec`, le module `spec` de `mesh`, `model`, `boundary` et `operators` | [Persistance et configuration](Persistence-and-configuration#French) |
+| Champs vectoriels, préparation au GPU | `context::value` (`VectorField`), `solver::gpu` | [Champs vectoriels et préparation au GPU](Vector-fields-and-GPU#French) |
+| Seuils de répartition parallèle | `solver::parallel` | [Abaques de dispatch](Dispatch-abaques#French) |
+| Cas traités | `examples/` | [Exemples de référence](Reference-examples#French) |
+ 
+---
+ 
 ## Séparation : Quoi et comment…
  
 Le modèle de développement d'oxiflow et son architecture imposent une séparation stricte en trois pôles. Cette séparation répond à une exigence unique, pas à une préférence abstraite : **un modèle physique doit être strictement indépendant de la méthode numérique qui le résout.** Le même `PhysicalModel` — chromatographie, transfert thermique, quel que soit le domaine — doit pouvoir tourner sans modification sous `ForwardEulerSolver`, `BackwardEulerSolver`, `RK4Solver`, ou tout futur intégrateur, sans que ni l'un ni l'autre ne connaisse son partenaire. C'est cette exigence unique qui impose l'éclatement de l'architecture en trois composants fondamentaux (l'un calcule la physique, l'un la résout numériquement, l'un fournit le contexte) et deux éléments de liaison (l'un déclare *quel* problème est résolu, l'autre déclare *comment* il est résolu), plutôt qu'un unique type monolithique : fusionner modèle et solveur interdirait silencieusement de jamais changer de méthode de résolution pour une même physique.
@@ -513,7 +578,7 @@ graph TD
 Il déclare les variables dont il a besoin (trait `RequiresContext`) et calcule la dérivée temporelle $∂u/∂t$ à chaque pas de temps via `compute_physics()`. Deux formes concrètes existent : une implémentation directe d'un domaine physique (chromatographie, transfert thermique, etc.), ou `DiscretizedModel<Op>` — un adaptateur qui rebranche un schéma spatial (FV, WENO) dans `compute_physics()` sans le modifier (voir [Opérateurs de discrétisation spatiale](#opérateurs-de-discrétisation-spatiale--inv-2) ci-dessous).
  
 **`ContextCalculator`** — Le fournisseur de contexte.
-Il produit une `ContextValue` (scalaire, vecteur, champ nodal…) à partir de l'état courant de la simulation. Les calculateurs sont chaînés par le solveur dans un ordre d'exécution déterminé : chaque calculateur peut dépendre du résultat d'un autre. Voir [Ordonnancement de la chaîne de calculateurs](#ordonnancement-de-la-chaîne-de-calculateurs) ci-dessous.
+Il produit une `ContextValue` (scalaire, vecteur, champ nodal…) à partir de l'état courant de la simulation. Les calculateurs sont chaînés par le solveur dans un ordre d'exécution déterminé : chaque calculateur peut dépendre du résultat d'un autre. Voir [Ordonnancement de la chaîne de calculateurs](#ordonnancement-de-la-chaîne-de-calculateurs) ci-dessous, et [Calculateurs de contexte](Context-calculators#French) pour les calculateurs du crate.
  
 **`Solver`** — L'orchestrateur.
 Il reçoit un `Scenario` et une `SolverConfiguration`, exécute la boucle temporelle, et produit un `SimulationResult`. Il ne connaît pas la physique : il sait seulement dans quel ordre appeler les composants.
@@ -528,19 +593,20 @@ Regroupe la configuration temporelle (`TimeConfiguration`), le choix de l'intég
  
 ---
  
-## Scenario — du domaine unique au multi-domaine
+<a name="scenario-md-sd-fr"></a>
+## Scenario — multi-domaine (MD) ou domaine simple (SD)
  
-`Scenario` est conçu pour le multi-domaine dès le premier jalon. Le cas mono-domaine ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) est le cas dégénéré : un seul `Domain` dans le vecteur. Le couplage inter-domaines <sup>[[INV-3]](#invariants-architecture)</sup> apparaît à partir de la version v0.3.0.
+`Scenario` est conçu pour les calculs multi-domaines (MD) dès le premier jalon. Un calcul sur un domaine simple (SD) ([Core Architecture](https://github.com/biface/oxiflow/milestone/12)) est le cas dégénéré : un seul `Domain` dans le vecteur, sans couplage. Un seul type couvre les deux, si bien que les solveurs, la validation et les types de résultat ne se dédoublent pas en variantes SD et MD. Le couplage inter-domaines <sup>[[INV-3]](#invariants-architecture)</sup> apparaît à partir de la version v0.3.0.
  
 ```
 Scenario
 ├── domains: Vec<Domain>           ← 1 domaine à v0.1.0, N domaines à partir de v0.3.0
 │   └── Domain
-│       ├── id: DomainId           ← identifiant unique (Hash + Eq)
+│       ├── id: DomainId           ← unique dans le scénario (contrôlé)
 │       ├── model: Box<dyn PhysicalModel>
 │       ├── mesh:  Box<dyn Mesh>
 │       └── boundary_conditions    Vec<Box<dyn BoundaryCondition>> (v0.2.0)
-├── couplings: Vec<CouplingOp>     (livré v0.3.0, INV-3)
+├── couplings: Vec<Box<dyn CouplingOperator>>  (livré v0.3.0, INV-3)
 ├── interfaces: Vec<Interface>     (livré v0.3.0)
 └── t_start: f64
 ```
@@ -559,12 +625,15 @@ sequenceDiagram
     loop chaque pas synchronisé dt
         O->>D1: step() — calculateurs → BC → compute_physics → intégration
         O->>D2: step() — calculateurs → BC → compute_physics → intégration
-        O->>COP: apply(MultiDomainState, ctx, interface)
+        O->>O: CouplingContext — variables requises de chaque côté
+        O->>COP: apply(MultiDomainState, CouplingContext, interface)
         note over COP: lit la source, écrit uniquement la cible — ne modifie jamais la source
     end
 ```
  
 Chaque domaine avance entièrement selon son propre [ordre d'exécution contractuel](#ordre-dexécution-contractuel) *avant* tout couplage — le couplage ne s'entrelace jamais avec la séquence calculateurs/BC/physique/intégration d'un domaine, il agit strictement entre deux pas complets.
+
+Avant chaque couplage, l'orchestrateur calcule les variables que le couplage requiert sur l'état courant de chaque côté de son interface, après les couplages déclarés avant lui, et les lui transmet dans un `CouplingContext`, lu par `source()` et `target()` ([DA-011](https://github.com/biface/oxiflow/issues/11) amendement 1, [#231](https://github.com/biface/oxiflow/issues/231)). Les calculateurs sont ceux que partagent tous les domaines. La boucle en temps couplée, l'écriture d'un couplage et les limites de cette première version sont dans [Calculs multi-domaines et couplage](Multi-domain-coupling#French).
  
 ### Orchestration multi-domaine — `SteppableSolver` et `MultiDomainOrchestrator` (primitive step() et orchestrateur)
  
@@ -576,9 +645,9 @@ Chaque domaine avance entièrement selon son propre [ordre d'exécution contract
 - **`MultiDomainOrchestrator`** associe un `Box<dyn SteppableSolver>` par domaine, avance chaque domaine d'un pas avec son propre solveur, assemble le résultat dans un `MultiDomainState`, puis invoque chaque `CouplingOperator` enregistré (dans l'ordre de déclaration) avant le pas suivant.
 **Périmètre v1 : le `dt` est synchronisé entre tous les domaines.** Le `dt` par domaine (multi-rate / sous-cyclage) — interpolation temporelle à l'interface, stabilité du couplage — est un problème nettement plus dur, délibérément reporté tant qu'aucun cas concret ne l'exige.
  
-**Agrégation des besoins.** `Scenario::context_requirements()` parcourt tous les domaines, collecte les `required_variables()` de chaque modèle physique (et, à v0.2.0, de chaque condition aux limites), et déduplique. Le solveur vérifie que les calculateurs fournis dans `SolverConfiguration` couvrent l'intégralité de ces besoins avant de lancer la boucle.
+**Agrégation des besoins.** `Scenario::context_requirements()` parcourt tous les domaines et tous les couplages, collecte les `required_variables()` de chaque modèle physique, de chaque condition aux limites (à partir de v0.2.0) et de chaque couplage, et déduplique. Le solveur vérifie que les calculateurs fournis dans `SolverConfiguration` couvrent l'intégralité de ces besoins quand il construit la chaîne de calculateurs, avant de lancer la boucle : un besoin qu'aucun calculateur ne fournit arrête le calcul sur `MissingCalculator`.
  
-**Validation.** `Scenario::validate()` détecte les incohérences avant l'exécution : maillages incompatibles, identifiants de domaine en double, besoins en contexte non couverts. Un `OxiflowError` explicite est retourné à l'utilisateur plutôt qu'un résultat silencieusement incorrect.
+**Validation.** `Scenario::validate()` détecte les incohérences avant l'exécution ; tous les solveurs et l'orchestrateur l'appellent avant le premier pas. Elle refuse par `OxiflowError::InvalidDomain` un scénario sans domaine, deux domaines de même identifiant, une interface de couplage qui cite un domaine absent du scénario ([#230](https://github.com/biface/oxiflow/issues/230)), un maillage vide, et un état initial dont le nombre de lignes diffère du nombre de nœuds ; `Scenario::multi` refuse déjà un identifiant en double. Les maillages ne sont pas comparés entre domaines : c'est le couplage qui décide quels nœuds se font face. Un `OxiflowError` explicite est retourné à l'utilisateur plutôt qu'un résultat silencieusement incorrect.
  
 **Helpers ergonomiques.**
 Ce choix initial évite d'avoir à concevoir plusieurs structures (`Scenario`, `MultiDomainScenario`) ; le coût est légèrement plus important à la première implémentation, mais il est rentable pour la suite des développements. Des fonctions de type *helper* réduisent le coût des usages simples :
@@ -631,7 +700,7 @@ pub enum IntegratorSpec {
 }
 ```
  
-`IntegratorSpec` existe précisément parce qu'elle est sérialisable (`serde`) — la configuration numérique d'un scénario peut être décrite dans un fichier de config et désérialisée directement en un solveur en cours d'exécution, plutôt qu'assemblée à la main via des appels de builder. Seuls les intégrateurs implicites en ont une, derrière la feature `sparse` : sans elle, leur chemin dense ne prend aucun paramètre. `Euler`, `RK4` et `DoPri45` se construisent sans paramètre (les tolérances de `DoPri45` relèvent de `StepControl::Adaptive`, dans `TimeConfiguration`). Le solveur par séparation d'opérateurs s'assemble à partir de sous-solveurs, qui sont des trait objects et ne se désérialisent pas : il n'a pas de spec non plus. Pour la même raison, le solveur creux désigné par une spec est toujours `FaerSparseSolver`.
+`IntegratorSpec` existe précisément parce qu'elle est sérialisable (`serde`) — la configuration numérique d'un scénario peut être décrite dans un fichier de config et désérialisée directement en un solveur en cours d'exécution, plutôt qu'assemblée à la main via des appels de builder. Seuls les intégrateurs implicites en ont une, derrière la feature `sparse` : sans elle, leur chemin dense ne prend aucun paramètre. `Euler`, `RK4` et `DoPri45` se construisent sans paramètre (les tolérances de `DoPri45` relèvent de `StepControl::Adaptive`, dans `TimeConfiguration`). Le solveur par séparation d'opérateurs s'assemble à partir de sous-solveurs, qui sont des trait objects et ne se désérialisent pas : il n'a pas de spec non plus. Pour la même raison, le solveur creux désigné par une spec est toujours `FaerSparseSolver`. Le côté WHAT a ses propres spécifications, qui construisent un `Domain` à partir d'un fichier : voir [Persistance et configuration](Persistence-and-configuration#un-domaine-décrit-dans-un-fichier).
  
 ### Dense ou creux : un choix purement HOW
  
@@ -658,7 +727,7 @@ Le dispatch dense/creux ci-dessus reste entièrement agnostique à cette boucle 
  
 ### Dispatch GPU — la même discipline HOW, jusqu'au matériel
  
-`src/solver/gpu/`, derrière la feature `gpu`, prolonge cette même posture d'un cran : quel *matériel* exécute l'algèbre linéaire se résout entièrement côté HOW, sans jamais toucher `PhysicalModel`/`Domain`/`Scenario`. Sélection de backend (`wgpu`, restreint à Vulkan/Metal/DX12 — aucune cible navigateur/mobile), dispatch (toujours actif dès la feature compilée — le flag lui-même est l'opt-in, contrairement au `parallel_threshold` configurable au runtime), et acquisition d'adaptateur (automatique, bloquante, `OxiflowError::GpuUnavailable` explicite en cas d'échec plutôt qu'un repli CPU silencieux) sont tous figés à la frontière de configuration du solveur — symétriquement à `jacobian_bandwidth`/`sparse_threshold` ci-dessus.
+`src/solver/gpu/`, derrière la feature `gpu`, prolonge cette même posture d'un cran : quel *matériel* exécute l'algèbre linéaire se résout entièrement côté HOW, sans jamais toucher `PhysicalModel`/`Domain`/`Scenario`. Sélection de backend (`wgpu`, restreint à Vulkan/Metal/DX12 — aucune cible navigateur/mobile), dispatch (toujours actif dès la feature compilée — le flag lui-même est l'opt-in, contrairement au `parallel_threshold` configurable au runtime), et acquisition d'adaptateur (automatique, bloquante, `OxiflowError::GpuUnavailable` explicite en cas d'échec plutôt qu'un repli CPU silencieux) sont tous figés à la frontière de configuration du solveur — symétriquement à `jacobian_bandwidth`/`sparse_threshold` ci-dessus. La forme que doit avoir un tampon pour être transféré, et les raisons du choix de ce backend, sont dans [Champs vectoriels et préparation au GPU](Vector-fields-and-GPU#préparation-au-gpu).
  
 ---
  
@@ -743,9 +812,11 @@ Plages de priorité recommandées :
  
 | Plage | Usage |
 |---|---|
-| 0–49 | Variables système (`Time`, `TimeStep`) — injectées directement par le solveur |
-| 50–99 | Fournisseurs de données externes (conditions expérimentales, constantes physiques) |
-| 100+ | Quantités dérivées (valeur par défaut) |
+| 0–49 | Valeurs qui ne lisent que l'état ou le temps : les variables système (`Time`, `TimeStep`, injectées directement par le solveur, ou fournies par `TimeCalculator`/`TimeStepCalculator` à 0) et les dérivées de l'état aux différences finies (`FDGradientCalculator`, `FDLaplacianCalculator`, à 10) |
+| 50–99 | Fournisseurs de données externes (conditions expérimentales, constantes physiques) : `ExternalTabulated`, `CoefficientField` |
+| 100+ | Quantités dérivées (valeur par défaut) : `TrapezoidalIntegral` |
+
+Ce que calcule chacun de ces calculateurs est décrit dans [Calculateurs de contexte](Context-calculators#French).
  
 ### Chemin Kahn (tri topologique)
  
@@ -758,7 +829,7 @@ Dès qu'un calculateur déclare un `depends_on()` non vide, l'algorithme de Kahn
 ```mermaid
 graph LR
     TC["TimeCalculator\npriorité : 0"]
-    GC["GradientCalculator\npriorité : 100\ndepends_on : []"]
+    GC["GradientCalculator\npriorité : 10\ndepends_on : []"]
     FC["FluxCalculator\npriorité : 150\ndepends_on : [Gradient]"]
     PM["PhysicalModel\nlit le contexte"]
  
@@ -781,22 +852,43 @@ La limite de bon fonctionnement est donc **n ≤ 100 calculateurs**. Au-delà, l
  
 ## Ordre d'exécution contractuel
  
-À chaque pas de temps, l'ordre suivant est imposé. Le déroger produit des résultats silencieusement incorrects :
- 
+L'ordre suivant est imposé. Y déroger produit des résultats silencieusement incorrects : une condition aux limites appliquée après les calculateurs les laisse lire un état non contraint, une dérivée laissée libre en un nœud contraint laisse l'intégrateur le déplacer. L'ordre joue à deux niveaux, parce qu'un intégrateur évalue $`\partial u / \partial t`$ plus d'une fois par pas : une fois pour Euler explicite, à chaque étage d'une méthode de Runge–Kutta, à chaque itération de Newton d'une méthode implicite ([DD-070](https://github.com/biface/oxiflow/issues/200)).
+
+**À chaque évaluation de $`\partial u / \partial t`$ :**
+
+1. les calculateurs qui fournissent ce que requièrent les conditions aux limites, avec les calculateurs dont ils dépendent ;
+2. les conditions aux limites, appliquées à l'état évalué ;
+3. les autres calculateurs, dans l'ordre de la chaîne, qui lisent donc l'état contraint ;
+4. `compute_physics(u, ctx)` ;
+5. la dérivée mise à zéro aux nœuds que déclarent les conditions aux limites, pour que ni l'intégrateur ni une itération de Newton ne les déplacent.
+
+**À chaque pas :**
+
+1. un intégrateur explicite contrôle son pas contre la limite advective, tirée de la vitesse d'onde que déclare le modèle sur l'état de début de pas et calculée avec la première évaluation ([DA-073](https://github.com/biface/oxiflow/issues/229)) : Euler explicite et RK4 refusent un pas fixe plus grand, DoPri45 raccourcit son pas ; les intégrateurs implicites ne contrôlent pas ;
+2. l'intégrateur combine ses évaluations en l'état en $t + \Delta t$ ;
+3. les conditions aux limites sont appliquées à cet état, en $t + \Delta t$ ;
+4. dans un calcul multi-domaine, une fois que tous les domaines ont fait leur pas, les couplages, dans l'ordre de déclaration ;
+5. `check_finite` : une valeur NaN ou infinie arrête le calcul sur `SolverDivergence` ;
+6. l'état est sauvegardé tous les `save_every` pas.
+
+L'état initial passe par l'étape 3 avant d'être sauvegardé : chaque état sauvegardé satisfait donc les conditions aux limites.
+
 ```mermaid
-sequenceDiagram
-    participant S as Solver
-    participant CTX as ComputeContext
-    participant BC as Conditions aux limites (v0.2.0)
-    participant M as PhysicalModel
-    participant I as Intégrateur
- 
-    loop chaque pas dt
-        S->>CTX: calculateurs → ordre topologique
-        S->>BC: apply(u, ctx)
-        S->>M: compute_physics(u, ctx) → du/dt
-        S->>I: integrate(du/dt, dt) → u_next
+flowchart TD
+    S["état u en t"] --> A["intégrateurs explicites :\ncontrôle advectif (DA-073)"]
+    A --> E
+    subgraph E["chaque évaluation de du/dt"]
+        direction TB
+        E1["calculateurs des BC"] --> E2["conditions aux limites"]
+        E2 --> E3["autres calculateurs"]
+        E3 --> E4["compute_physics(u, ctx)"]
+        E4 --> E5["du/dt = 0 aux nœuds contraints"]
     end
+    E --> I["l'intégrateur combine → u en t + dt"]
+    I --> B["conditions aux limites en t + dt"]
+    B --> C["MD seulement : couplages, dans l'ordre de déclaration"]
+    C --> F["check_finite"]
+    F --> V["sauvegarde tous les save_every pas"]
 ```
  
 `compute_physics()` est appelée de façon uniforme, quelle que soit la famille spatiale qui l'a produite : un modèle basé FD lit des gradients pré-calculés depuis `ctx` (alimentés par un calculateur adossé à un `DiscreteOperator`, invisible à ce point d'appel), tandis qu'un modèle basé FV/WENO *est* un `DiscretizedModel<Op>` qui calcule `∇·F` directement à l'intérieur de `compute_physics()`. Le solveur ne distingue jamais les deux.
