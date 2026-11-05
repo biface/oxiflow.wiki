@@ -3,6 +3,12 @@
 - [Home](Home)
 - [Architecture principles](Architecture#English)
 
+**Engine**
+- [Context calculators](Context-calculators#English)
+- [Multi-domain runs and coupling](Multi-domain-coupling#English)
+- [Persistence and configuration](Persistence-and-configuration#English)
+- [Vector fields and GPU readiness](Vector-fields-and-GPU#English)
+
 **Physics**
 - [Physical domains and equations](Physical-equations#English)
 
@@ -34,6 +40,12 @@
 
 - [Accueil](Home)
 - [Principes d'architecture](Architecture#French)
+
+**Moteur**
+- [Calculateurs de contexte](Context-calculators#French)
+- [Calculs multi-domaines et couplage](Multi-domain-coupling#French)
+- [Persistance et configuration](Persistence-and-configuration#French)
+- [Champs vectoriels et préparation au GPU](Vector-fields-and-GPU#French)
 
 **Physique**
 - [Domaines physiques et équations](Physical-equations#French)

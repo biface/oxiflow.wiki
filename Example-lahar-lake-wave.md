@@ -3,9 +3,9 @@
 
 🇬🇧 English | [🇫🇷 Français](#French)
 
-A lahar, a flow of water loaded with volcanic debris, runs down a 4 km channel and pours over a lip into a lake 15 m deep. Its inflow raises a **bore**, a moving step of the water surface, that crosses the lake. Channel and lake are two domains on their own grids, advanced together by oxiflow and coupled only at the lip. The example checks that the lake stays exactly at rest until the lahar reaches it, that mass and solids pass from one grid to the other without loss, and that the bore obeys the jump conditions of the conservation laws.
+A lahar, a flow of water loaded with volcanic debris, runs down a 4 km channel and pours over a lip into a lake 15 m deep. Its inflow raises a **bore**, a moving step of the water surface: a front that runs across the lake. As long as the lahar feeds it, the lake stays raised behind the front, so what crosses the lake is a front, not a wave that would leave the inlet behind. Channel and lake are two domains on their own grids, advanced together by oxiflow and coupled only at the lip. The example checks that the lake stays exactly at rest until the lahar reaches it, that mass and solids pass from one grid to the other without loss, and that the bore obeys the jump conditions of the conservation laws.
 
-Source: `examples/lahar_lake_wave.rs` in the repository, with the scenario in `rsc/models/lahar_outfall.rs` and the lahar model in `rsc/models/lahar_physics.rs`, `lahar_flux.rs` and `lahar_source.rs`. Run it with `cargo run --example lahar_lake_wave`; it exits with an error if a check exceeds its tolerance.
+Source: `examples/lahar_lake_wave.rs` in the repository, with the scenario in `rsc/models/lahar_outfall.rs` and the lahar model in `rsc/models/lahar_physics.rs`, `lahar_flux.rs` and `lahar_source.rs`. Run it with `cargo run --example lahar_lake_wave`; it exits with an error if a check exceeds its tolerance. `examples/lahar_lake_wave_simul.rs` replays the same run as an animation, `cargo run --release --example lahar_lake_wave_simul`.
 
 Every number on this page, the parameters of the model as well as the results, comes from that example as it is coded in oxiflow: the parameters from its source and from the model files, the results from its output. The charts produced by `lahar_multifield_plot` show another experiment, the validation case of the model on its own, and are not used here.
 
@@ -60,7 +60,7 @@ The value of $`C_d`$ corresponds to a Manning coefficient of about 0.04 for a de
 
 **The lake** is the same model with other parameters: pure water at rest, 15 m deep and 3000 m long, on a flat bed, closed at the far shore. The channel ends at a lip above the lake surface, the front of a delta: the lake cannot flow back up, and the exchange goes one way.
 
-**The bore and its exact jump conditions.** The water entering the lake raises a step that runs across it. Across a moving step, the integral form of the conservation laws ([Spatial integrators](Spatial-integrators#conservation-laws)) still holds even though the derivatives do not exist: what enters the moving step must leave it. Written for the mass and the momentum of water in still water of depth $`h_0`$, with $`h_1`$ the depth behind the step and $`u_1`$ the velocity there, these **Rankine–Hugoniot conditions** give the speed $c$ of the bore and the velocity behind it:
+**The bore and its exact jump conditions.** The water entering the lake raises a step, the front, that runs across it. Across a moving step, the integral form of the conservation laws ([Spatial integrators](Spatial-integrators#conservation-laws)) still holds even though the derivatives do not exist: what enters the moving step must leave it. Written for the mass and the momentum of water in still water of depth $`h_0`$, with $`h_1`$ the depth behind the step and $`u_1`$ the velocity there, these **Rankine–Hugoniot conditions** give the speed $c$ of the bore and the velocity behind it:
 
 ```math
 c = \sqrt{\frac{g \cdot h_1 \cdot (h_1 + h_0)}{2 \cdot h_0}}, \qquad u_1 = c \cdot \left(1 - \frac{h_0}{h_1}\right)
@@ -122,6 +122,10 @@ flowchart TD
 
 ## Result and comparison with the exact solution
 
+![Animation: depth of the lahar along the channel, then free surface of the lake above its level at rest, from 0 to 600 s](lahar_lake_wave_simul.svg)
+
+The animation shows one saved state every 5 s, from 0 to 600 s: at the top, the depth of the lahar along the channel; at the bottom, the free surface of the lake above its level at rest. It plays where the SVG is shown as an image, on this wiki or in a browser; a viewer that does not play SVG animations shows the first frame, the lake at rest.
+
 **The flow at the lip.** The lahar wets the channel outlet between 300 and 400 s. At the outlet it runs at about 10 m/s over a depth of 1.9 m, with a solids fraction of 0.165 and a discharge of 19 m²/s, against 0.2 and 21 m²/s at the source: settling has removed about a quarter of the solids on the way. Its **Froude number**, the ratio of the flow speed to the speed of small surface waves,
 
 ```math
@@ -154,6 +158,10 @@ h(x_f) = \frac{h_0 + h_1}{2}
 
 averages $`h_1`$ and $`u_1`$ over the nodes 40 to 100 m behind it, and derives the celerity from centred differences of the toe position between saved states, over 19 states. At 600 s the toe is at 6620 m, 2620 m into the lake, with $`h_1`$ = 16.55 m and $`u_1`$ = 1.22 m/s; the Rankine–Hugoniot speed is then 13.1 m/s, above the 12.13 m/s of a small wave.
 
+**What the lake holds behind the front.** At 600 s the front stands about 1.7 m above the level at rest, over pure water. Over the first 150 m of the lake, the lahar itself fills the layer, with a solids fraction between 0.162 and 0.164, almost that of the outflow; it thins out between 150 and 350 m. This layer is denser than the water ahead and stands about 0.12 m *below* the level at rest, yet it weighs more on the bed: its mass per unit area $`\bar{\rho} \cdot h`$ is about 18,830 kg/m², against 16,740 kg/m² for the pure water behind the front. Pressure in a shallow layer is hydrostatic, so a denser mixture balances the flow with less depth.
+
+The model averages the flow over its depth, so the lahar fills the whole water column near the inlet. A real flow denser than the lake would plunge and run along the bed as a turbidity current under clear water. Representing that needs a model with two superposed layers, each with its own depth, velocity and density, coupled by the pressure and the friction at their interface. Such a model is not implemented; it will be added to oxiflow if a case needs it.
+
 **Where the bore errors come from.** They depend neither on $\Delta x$ (2.5 and 1.25 m give the same), nor on $\Delta t$ (0.05 s), nor on the integrator (RK4): they come from averaging $`h_1`$ behind a front that friction slowly reshapes. Averaged 100 to 300 m behind the toe, $`h_1`$ gives errors up to $6 \cdot 10^{-3}$ on the mass relation; without friction in the lake, both errors stay under $3 \cdot 10^{-3}$ in both windows.
 
 ## Where to go next
@@ -169,9 +177,9 @@ averages $`h_1`$ and $`u_1`$ over the nodes 40 to 100 m behind it, and derives t
 
 [🇬🇧 English](#English) | 🇫🇷 Français
 
-Un lahar, un écoulement d'eau chargée de débris volcaniques, descend un chenal de 4 km et se déverse par-dessus une lèvre dans un lac de 15 m de profondeur. Son arrivée soulève un **ressaut**, une marche mobile de la surface de l'eau, qui traverse le lac. Le chenal et le lac sont deux domaines sur leurs propres grilles, avancés ensemble par oxiflow et couplés seulement à la lèvre. L'exemple vérifie que le lac reste exactement au repos jusqu'à l'arrivée du lahar, que la masse et les solides passent d'une grille à l'autre sans perte, et que le ressaut respecte les conditions de saut des lois de conservation.
+Un lahar, un écoulement d'eau chargée de débris volcaniques, descend un chenal de 4 km et se déverse par-dessus une lèvre dans un lac de 15 m de profondeur. Son arrivée soulève un **ressaut**, une marche mobile de la surface de l'eau : un front qui traverse le lac. Tant que le lahar l'alimente, le lac reste surélevé derrière le front ; ce qui traverse le lac est donc un front, et non une onde qui laisserait l'entrée derrière elle. Le chenal et le lac sont deux domaines sur leurs propres grilles, avancés ensemble par oxiflow et couplés seulement à la lèvre. L'exemple vérifie que le lac reste exactement au repos jusqu'à l'arrivée du lahar, que la masse et les solides passent d'une grille à l'autre sans perte, et que le ressaut respecte les conditions de saut des lois de conservation.
 
-Source : `examples/lahar_lake_wave.rs` dans le dépôt, le scénario dans `rsc/models/lahar_outfall.rs` et le modèle de lahar dans `rsc/models/lahar_physics.rs`, `lahar_flux.rs` et `lahar_source.rs`. Il se lance par `cargo run --example lahar_lake_wave` et se termine en erreur si une vérification dépasse sa tolérance.
+Source : `examples/lahar_lake_wave.rs` dans le dépôt, le scénario dans `rsc/models/lahar_outfall.rs` et le modèle de lahar dans `rsc/models/lahar_physics.rs`, `lahar_flux.rs` et `lahar_source.rs`. Il se lance par `cargo run --example lahar_lake_wave` et se termine en erreur si une vérification dépasse sa tolérance. `examples/lahar_lake_wave_simul.rs` rejoue le même calcul sous forme d'animation, `cargo run --release --example lahar_lake_wave_simul`.
 
 Toutes les valeurs chiffrées de cette page, paramètres du modèle comme résultats, viennent de cet exemple tel qu'il est codé dans oxiflow : les paramètres de sa source et des fichiers du modèle, les résultats de sa sortie. Les graphiques produits par `lahar_multifield_plot` montrent une autre expérience, le cas de validation du modèle seul ; ils ne sont pas repris ici.
 
@@ -226,7 +234,7 @@ Cette valeur de $`C_d`$ correspond à un coefficient de Manning d'environ 0,04 p
 
 **Le lac** est le même modèle avec d'autres paramètres : de l'eau pure au repos, de 15 m de profondeur et de 3000 m de long, sur un fond plat, fermé sur la rive opposée. Le chenal se termine par une lèvre au-dessus de la surface du lac, le front d'un delta : le lac ne peut pas remonter, et l'échange se fait dans un seul sens.
 
-**Le ressaut et ses conditions de saut exactes.** L'eau qui entre dans le lac soulève une marche qui le traverse. À travers une marche mobile, la forme intégrale des lois de conservation ([Intégrateurs spatiaux](Spatial-integrators#lois-de-conservation)) reste valable même si les dérivées n'existent pas : ce qui entre dans la marche mobile doit en sortir. Écrites pour la masse et la quantité de mouvement de l'eau dans une eau calme de hauteur $`h_0`$, avec $`h_1`$ la hauteur derrière la marche et $`u_1`$ la vitesse à cet endroit, ces **conditions de Rankine–Hugoniot** donnent la vitesse $c$ du ressaut et la vitesse derrière lui :
+**Le ressaut et ses conditions de saut exactes.** L'eau qui entre dans le lac soulève une marche, le front, qui le traverse. À travers une marche mobile, la forme intégrale des lois de conservation ([Intégrateurs spatiaux](Spatial-integrators#lois-de-conservation)) reste valable même si les dérivées n'existent pas : ce qui entre dans la marche mobile doit en sortir. Écrites pour la masse et la quantité de mouvement de l'eau dans une eau calme de hauteur $`h_0`$, avec $`h_1`$ la hauteur derrière la marche et $`u_1`$ la vitesse à cet endroit, ces **conditions de Rankine–Hugoniot** donnent la vitesse $c$ du ressaut et la vitesse derrière lui :
 
 ```math
 c = \sqrt{\frac{g \cdot h_1 \cdot (h_1 + h_0)}{2 \cdot h_0}}, \qquad u_1 = c \cdot \left(1 - \frac{h_0}{h_1}\right)
@@ -288,6 +296,10 @@ flowchart TD
 
 ## Résultat et comparaison avec la solution exacte
 
+![Animation : hauteur du lahar le long du chenal, puis surface libre du lac au-dessus de son niveau au repos, de 0 à 600 s](lahar_lake_wave_simul.svg)
+
+L'animation montre un état sauvegardé toutes les 5 s, de 0 à 600 s : en haut, la hauteur du lahar le long du chenal ; en bas, la surface libre du lac au-dessus de son niveau au repos. Elle se joue là où le SVG est affiché comme une image, sur ce wiki ou dans un navigateur ; une visionneuse qui ne joue pas les animations SVG montre la première image, le lac au repos.
+
 **L'écoulement à la lèvre.** Le lahar mouille la sortie du chenal entre 300 et 400 s. À la sortie, il avance à environ 10 m/s sur une hauteur de 1,9 m, avec une fraction solide de 0,165 et un débit de 19 m²/s, contre 0,2 et 21 m²/s à la source : le dépôt a retiré environ un quart des solides en chemin. Son **nombre de Froude**, le rapport de la vitesse de l'écoulement à celle des petites ondes de surface,
 
 ```math
@@ -319,6 +331,10 @@ h(x_f) = \frac{h_0 + h_1}{2}
 ```
 
 moyenne $`h_1`$ et $`u_1`$ sur les nœuds situés de 40 à 100 m derrière lui, et tire la célérité de différences centrées de la position du pied entre états sauvegardés, sur 19 états. À 600 s, le pied est à 6620 m, 2620 m à l'intérieur du lac, avec $`h_1`$ = 16,55 m et $`u_1`$ = 1,22 m/s ; la vitesse de Rankine–Hugoniot vaut alors 13,1 m/s, au-dessus des 12,13 m/s d'une petite onde.
+
+**Ce que le lac contient derrière le front.** À 600 s, le front se tient à environ 1,7 m au-dessus du niveau au repos, sur de l'eau pure. Sur les 150 premiers mètres du lac, c'est le lahar lui-même qui remplit la couche, avec une fraction solide comprise entre 0,162 et 0,164, presque celle de l'écoulement sortant ; elle s'amincit entre 150 et 350 m. Cette couche est plus dense que l'eau qui la précède et se tient à environ 0,12 m *sous* le niveau au repos, et pourtant elle pèse plus sur le fond : sa masse par unité de surface $`\bar{\rho} \cdot h`$ vaut environ 18 830 kg/m², contre 16 740 kg/m² pour l'eau pure derrière le front. La pression dans une couche mince est hydrostatique : un mélange plus dense équilibre l'écoulement avec une hauteur moindre.
+
+Le modèle moyenne l'écoulement sur sa hauteur, si bien que le lahar remplit toute la colonne d'eau près de l'entrée. Un écoulement réel plus dense que le lac plongerait et courrait le long du fond en courant de turbidité, sous une eau claire. Le représenter demande un modèle à deux couches superposées, chacune avec sa hauteur, sa vitesse et sa masse volumique, couplées par la pression et le frottement à leur interface. Un tel modèle n'est pas implémenté ; il sera ajouté à oxiflow si un cas en a besoin.
 
 **D'où viennent les écarts du ressaut.** Ils ne dépendent ni de $\Delta x$ (2,5 et 1,25 m donnent les mêmes), ni de $\Delta t$ (0,05 s), ni de l'intégrateur (RK4) : ils viennent de la moyenne de $`h_1`$ derrière un front que le frottement remodèle lentement. Moyennée de 100 à 300 m derrière le pied, $`h_1`$ donne des écarts allant jusqu'à $6 \cdot 10^{-3}$ sur la relation de masse ; sans frottement dans le lac, les deux écarts restent sous $3 \cdot 10^{-3}$ dans les deux fenêtres.
 
