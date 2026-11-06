@@ -3,10 +3,6 @@
  
 🇬🇧 English | [🇫🇷 Français](#French)
  
-> **Versioning note:** public API stability (1.0.0, [DQ-016](https://github.com/biface/oxiflow/issues/16)) is not tied, for now, to the milestones currently in progress. The freeze will be evaluated regularly but will not be reached before version v0.30.0, once the numerical core is judged "exhaustive". However, `cargo-semver-checks` runs in the release pipeline from version [v0.10.0](https://github.com/biface/oxiflow/milestone/18) onward, applying Cargo's `0.x` compatibility rules (a `0.x` minor bump is an allowed breaking change) until version 1.0.0 is actually declared. Development is not chaotic, however: API stability is systematically assessed at every development step and every enrichment of this library's interface. — @biface, September 2026
- 
----
- 
 ## Where each part is documented
 
 This page describes the structure of oxiflow and the contracts between its parts. Each part has its own page, which sets out the problem it addresses, the theory, the choices made and the other options, then what oxiflow implements.
@@ -494,10 +490,6 @@ See [GitHub issues — type: decision](https://github.com/biface/oxiflow/issues?
 # Principes d'architecture
  
 [🇬🇧 English](#English) | 🇫🇷 Français
- 
-> **Note de versionnement :** la stabilité de l'API publique (1.0.0, [DQ-016](https://github.com/biface/oxiflow/issues/16)) n'est pas liée pour le moment aux développements en cours. Le gel sera évalué régulièrement mais ne sera pas atteint avant la version v0.30.0 où le noyau numérique est jugé « exhaustif ». Cependant, `cargo-semver-checks` s'exécute dans le pipeline de publication à partir de la version [v0.10.0](https://github.com/biface/oxiflow/milestone/18), en appliquant les règles de compatibilité `0.x` de Cargo (une mise à jour mineure `0.x` est un changement de compatibilité autorisé) jusqu'à ce que la version 1.0.0 soit effectivement déclarée. Les développements ne sont cependant pas chaotiques : la stabilité de l'API est systématiquement évaluée à chaque pas de développement et d'enrichissement de l'interface de cette bibliothèque. — @biface, septembre 2026
- 
----
  
 ## Où chaque partie est documentée
 
