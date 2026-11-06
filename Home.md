@@ -35,7 +35,7 @@ _**Performance**_
 
 # 🇫🇷 Note d'introduction et d'explication sur Oxiflow
 
-## forme canonique
+## Forme canonique
 
 _Oxiflow est un moteur et un framework génériques pour la résolution des équations différentielles relatives aux problèmes de transport, réaction et diffusion_
 
@@ -56,7 +56,7 @@ _**Physique**_
 
 - [Équations et domaines physiques](Physical-equations#French)
 
-_**Methodes numériques**_
+_**Méthodes numériques**_
 
 - [Intégration et solveurs numériques](Numerical-integrators#French) — vue d'ensemble, raisonnement général, et liens vers les 5 pages détaillées
 - [Conditions aux limites](Boundary-conditions#French)
@@ -68,10 +68,10 @@ _**Exemples**_
 _**Performance**_
 
 - [Abaques de dispatch](Dispatch-abaques#French) — dimensionner les seuils de répartition séquentiel/parallèle à partir de graphiques mesurés
- 
+
 ---
- 
+
 ## Quick links
- 
+
 - 📦 [crates.io](https://crates.io/crates/oxiflow)
 - 📖 [docs.rs](https://docs.rs/oxiflow)
